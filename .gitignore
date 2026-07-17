@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+backend/chroma_db/
+backend/semantic_cache.db
