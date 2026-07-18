@@ -10,10 +10,12 @@ import logging
 import re
 import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from backend.cache import semantic_cache
+from backend.decision_engine import rubric
+from backend.decision_engine.repo_scanner import scan_repo
 from backend.llm.client import build_prompt, generate
 from backend.rag.ingest import get_embedder
 from backend.rag.retrieve import get_chunks_by_ids, retrieve
@@ -25,12 +27,53 @@ logger = logging.getLogger("uvicorn.error")  # visible in uvicorn's output
 # questions (Redis/Cassandra) 0.59+. Re-tune against the Phase 6 eval set.
 RELEVANCE_MAX_DISTANCE = 0.58
 TOP_K = 4
+# Post-baseline-v1 fix (2026-07-18, diagnosed from eval entry pg-crud-002):
+# a lone passing chunk starves the context and skews answers. Chosen fix:
+# same-document min-2 supplement, NOT a global cutoff raise — 0.65 globally
+# would re-leak off-KB questions (Redis persistence measured 0.59-0.64) and
+# still not surface the needed chunk (it ranked 6th at 0.6444, outside k=4);
+# naive rank-2 supplement would add an unrelated doc's chunk (0.608). When
+# exactly one chunk passes, we add the best remaining chunk (preferring the
+# same source document, skipping zero-content "(intro)" header chunks) up to
+# SUPPLEMENT_MAX_DISTANCE. Off-KB is unaffected: with zero passing chunks the
+# supplement never fires, preserving the Rule 2 no-context path.
+RETRIEVE_K = 8  # over-fetch so the supplement has candidates beyond rank 4
+MIN_CHUNKS = 2
+SUPPLEMENT_MAX_DISTANCE = 0.66
 
 app = FastAPI(title="DBSage", version="0.1.0")
 
 
 class AskRequest(BaseModel):
     question: str
+
+
+class RecommendRequest(BaseModel):
+    requirements: dict[str, str] = {}
+    notes: str | None = None
+    repo_path: str | None = None
+
+
+def select_chunks(results: list[dict]) -> list[dict]:
+    """Relevance filter + single-chunk supplement (shared by /ask and /recommend)."""
+    chunks = [c for c in results if c["distance"] <= RELEVANCE_MAX_DISTANCE][:TOP_K]
+    if 0 < len(chunks) < MIN_CHUNKS:
+        chunks += supplement_chunks(chunks, results)
+    return chunks
+
+
+def supplement_chunks(passing: list[dict], results: list[dict]) -> list[dict]:
+    """Top up a single-chunk context to MIN_CHUNKS (see comment above)."""
+    have = {c["id"] for c in passing}
+    candidates = [
+        c
+        for c in results
+        if c["id"] not in have
+        and c["distance"] <= SUPPLEMENT_MAX_DISTANCE
+        and c["heading"] != "(intro)"
+    ]
+    same_doc = [c for c in candidates if c["source"] == passing[0]["source"]]
+    return (same_doc or candidates)[: MIN_CHUNKS - len(passing)]
 
 
 def format_chunks(chunks: list[dict]) -> str:
@@ -90,8 +133,8 @@ def ask(request: AskRequest) -> dict:
             cached["cached_query"],
         )
     else:
-        results = retrieve(request.question, k=TOP_K, embedding=embedding)
-        chunks = [c for c in results if c["distance"] <= RELEVANCE_MAX_DISTANCE]
+        results = retrieve(request.question, k=RETRIEVE_K, embedding=embedding)
+        chunks = select_chunks(results)
         semantic_cache.store(
             request.question, embedding, [c["id"] for c in chunks]
         )
@@ -115,6 +158,59 @@ def ask(request: AskRequest) -> dict:
         "cache_hit": cached is not None,
         "cache_similarity": cache_similarity,
         "timings": {"retrieval_ms": retrieval_ms, "llm_ms": llm_ms},
+        "sources": [
+            {key: c[key] for key in ("id", "source", "heading", "distance")}
+            for c in chunks
+        ],
+    }
+
+
+@app.post("/recommend")
+def recommend(request: RecommendRequest) -> dict:
+    known_signals = None
+    if request.repo_path:
+        try:
+            known_signals = scan_repo(request.repo_path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    provided = rubric.merge_signals(request.requirements, known_signals)
+    missing = rubric.missing_fields(provided)
+    if missing:
+        # Deterministic ask-only-for-missing (FR4) — no LLM call until the
+        # required inputs are complete.
+        return {
+            "status": "need_input",
+            "missing": missing,
+            "questions": rubric.questions_for(missing),
+            "prefilled": {
+                k: v for k, v in provided.items() if k not in request.requirements
+            },
+            "known_signals": known_signals,
+        }
+
+    user_input = rubric.build_recommendation_input(
+        provided, known_signals=known_signals, notes=request.notes
+    )
+    # Ground the recommendation in KB docs where they genuinely apply
+    # (consistency/transactions/scaling chunks); the relevance filter keeps
+    # unrelated docs out, and with no relevant docs Rule 2 applies as usual.
+    retrieval_query = " ".join(
+        provided[field] for field in ("data_shape", "access_patterns", "consistency")
+    )
+    chunks = select_chunks(retrieve(retrieval_query, k=RETRIEVE_K))
+    context = format_chunks(chunks) if chunks else ""
+    prompt = build_prompt(user_input, retrieved_chunks=context, mode="recommend")
+    answer = generate(prompt)
+    rule2_enforced = False
+    if not chunks:
+        answer, rule2_enforced = enforce_rule2(answer)
+    return {
+        "status": "ok",
+        "answer": answer,
+        "context_used": bool(chunks),
+        "rule2_enforced": rule2_enforced,
+        "known_signals": known_signals,
         "sources": [
             {key: c[key] for key in ("id", "source", "heading", "distance")}
             for c in chunks

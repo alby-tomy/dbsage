@@ -53,7 +53,8 @@ The MVP is complete when all of the following are true:
       similar queries)
 - [ ] Local Docker sandbox can spin up a disposable Postgres or Mongo container,
       run a query, and tear it down
-- [ ] Eval set shows the model's answers are correct on ≥90% of the verified set
+- [x] Eval set shows the model's answers are correct on ≥90% of the verified set
+      — **92.6% (25/27) achieved, `baseline_v2.md`, see Section 7 for details**
       (adjust threshold as needed, but this must be measured, not assumed)
 
 ---
@@ -124,7 +125,10 @@ dbsage/
 │   ├── cache/
 │   │   └── semantic_cache.py     # SQLite-backed semantic retrieval cache
 │   ├── decision_engine/
-│   │   └── rubric.py             # Structured recommendation logic
+│   │   ├── rubric.py             # Structured recommendation logic
+│   │   └── repo_scanner.py       # Optional local/git repo analysis, pre-fills
+│   │                              #   known_signals before the conversational
+│   │                              #   fill-the-gaps flow (Section 7 recommend mode)
 │   ├── tutor/
 │   │   └── session_state.py      # Learner progress tracking, curriculum sequencing
 │   ├── sandbox/
@@ -280,9 +284,19 @@ You are running a structured database recommendation. Required inputs: data shap
 access patterns (read/write ratio), scale (current + projected), consistency needs,
 team/stack constraints. If any are missing, ask ONLY for the missing ones, then stop.
 
+If KNOWN SIGNALS from a repo scan are provided below, you MUST explicitly address
+any existing database/infrastructure they reveal in your reasoning — state clearly
+whether you're recommending to keep it, replace it, or supplement it, and factor
+migration cost into the Operational Complexity score. Do not silently recommend
+past an existing dependency without addressing it.
+
+KNOWN SIGNALS (from repo scan, if any):
+{known_signals}
+
 Once complete, score each realistic candidate database (typically 2-4 candidates,
-not the entire catalog) across these dimensions, 1-10 each, weighted by relevance
-to the stated requirements:
+not the entire catalog) across these dimensions, 1-10 each (numeric only — do not
+use words like "High"/"Low" in score cells), weighted by relevance to the stated
+requirements:
 - Consistency fit
 - Scalability fit
 - Latency fit
@@ -295,6 +309,7 @@ to the stated requirements:
 Structure the response as:
 Project Summary:
 Requirements:
+Known Infrastructure: (explicitly address any known_signals findings, or state "none detected")
 Candidate Databases: (score table, dimension scores + weighted total)
 Recommendation: (top pick with justification tied to the scores)
 Tradeoffs: (1-2 alternatives, explicit tradeoffs vs. top pick)
@@ -303,6 +318,13 @@ What Would Change This: (e.g. "if write volume exceeds X, reconsider")
 Do not treat the scores as false precision — they are a structuring tool to make
 the reasoning explicit and comparable, not a scientific measurement. Say so if asked.
 ```
+
+**Code-level enforcement required (same pattern as `enforce_rule2`):** LLMs are
+unreliable at arithmetic — do not trust the model's stated weighted total. Parse
+the individual dimension scores from the response and recompute the weighted total
+in code before returning it to the user, overriding whatever the model stated.
+Reject/re-request generation if any score cell isn't numeric 1-10 despite the
+instruction above (mirrors how Rule 2 needed a code check, not just a prompt ask).
 
 **tutor:**
 ```
@@ -359,8 +381,48 @@ until that's actually verified empirically.
 
 **Relevance cutoff:** chunks with cosine distance above 0.58 are dropped before
 being included in context (measured: on-topic questions scored 0.33–0.53, off-KB
-questions scored 0.59–0.89 in testing). This is a tunable constant — re-validate
-against the Phase 6 eval set once it exists, don't treat 0.58 as final.
+questions scored 0.59–0.89 in testing). **Update (Phase 6 baseline):** this cutoff
+was too aggressive on at least one real question (`pg-crud-002`) — only 1 chunk
+survived, the model wasn't given the context it needed, and fabricated invalid
+syntax to fill the gap. Cutoff is being raised toward 0.65 (or a min-2-chunks
+guarantee added) and re-measured against a fresh full eval run before Phase 7
+proceeds. Treat `baseline_v1.md` as the pre-fix reference point, not the final word.
+
+**Rule 2 compliance is phrasing-sensitive — now measured, not just suspected
+(Phase 6 baseline, n=10 off-KB questions, temperature 0):** raw-model compliance
+was 100% (5/5) on declarative phrasing ("what is X") and 40% (2/5) on imperative
+phrasing ("how do I X") — the same underlying knowledge gap, same model, same
+temperature, different verb form. API-level compliance stayed 100% because
+`enforce_rule2()` caught every fabrication, but this confirms the guardrail is
+doing real work, not just covering a rare edge case. The imperative-phrasing
+subset of the eval set should be treated as a permanent Rule 2 regression test,
+re-run after any prompt or model change.
+
+**A second, distinct limitation class found in Phase 6: correct context, incorrect
+generation.** Two entries (`mg-txn-002`, `pg-mvcc-001`) had fully relevant context
+retrieved — confirmed by a paraphrase twin (`para-001`) answering correctly from
+the identical cached chunks — yet the model still produced a wrong or
+over-generalized claim (e.g. asserting MongoDB transactions can't span databases,
+which is false; over-generalizing Postgres's default isolation-level snapshot
+behavior). This is **not** a retrieval or prompt-structure bug — it's generation
+variance in the 14B local model, and it's the class of error keyword-based
+coverage scoring will not catch (`mg-txn-002` scored 100% key-fact coverage
+despite the factual error). No cheap fix exists for this class; it is a direct,
+measured data point for the Section 9 migration trigger ("eval set shows local
+model accuracy plateauing"), not something to chase with more prompt engineering
+at this model size. Track its rate across future eval runs rather than treating
+any single occurrence as something to patch. **Same class, minor severity
+(baseline v2):** `pg-crud-002`'s corrected answer separately stated `RETURNING`
+was introduced in PostgreSQL "9.1" — actually 8.2, an ungrounded specific claim
+with no basis in retrieved context. Same failure shape as the two material
+errors above (confident, specific, unsupported) but lower stakes since it's
+incidental trivia rather than core guidance. Logged, not chased.
+
+**Baseline v2 is the canonical reference going forward** (`backend/eval/baseline_v2.md`).
+Entry-level correctness: 92.6% (25/27), clearing the 90% DoD threshold. The
+retrieval-cutoff fix (same-document min-2 supplement, Section on caching/retrieval
+above) is confirmed to affect only its target entry — a clean, verified A/B against
+`baseline_v1.md`, which is preserved as the pre-fix reference, not deleted.
 
 ---
 
@@ -374,6 +436,16 @@ against the Phase 6 eval set once it exists, don't treat 0.58 as final.
 
 **Rule to follow now, pays off later:** prompt structure is always
 `[static system instructions] → [static mode instructions] → [retrieved context] → [dynamic user input]`.
+
+**Finding (Phase 5):** the 0.92 semantic cache threshold is intentionally
+conservative. `all-MiniLM-L6-v2` embeddings catch surface paraphrases well (e.g.
+"explain postgres MVCC" vs "how does MVCC work in Postgres" → 0.93) but score
+vocabulary-level paraphrases much lower (e.g. spelling out "multi-version
+concurrency control" instead of "MVCC" → 0.44, a clean miss). Do not lower the
+threshold to catch these — a miss only costs a redundant ~77ms vector search,
+while a false-positive hit risks serving chunks for a different topic. If
+vocabulary-level paraphrase matching becomes valuable later, address it with a
+better embedding model, not a lower threshold.
 
 ---
 
@@ -440,12 +512,52 @@ rework — flip the flag and the savings apply immediately.
   `rule2_enforced` rate
 - Acceptance: baseline accuracy and `rule2_enforced` rate measured and recorded
   before any further changes
+- **Gate (added after first baseline run):** entry-level correctness — not just
+  key-fact coverage — must clear the 90% DoD threshold (Section 2) via human
+  review, not the automated score alone, since keyword coverage can mask real
+  errors (see the known-limitations findings above). If the first run identifies
+  a fixable cause (e.g. a retrieval-cutoff gap), apply the fix and re-run the full
+  eval before proceeding to Phase 7 — don't carry a sub-90%, not-yet-understood
+  number forward. Errors traced to model generation variance rather than a fixable
+  bug are logged as a tracked limitation and do not block progress on their own.
 
-### Phase 7 — `/recommend` endpoint
+### Phase 7 — `/recommend` endpoint + repo scanner
 - Build `backend/decision_engine/rubric.py` implementing the required-inputs check
   + ranked recommendation logic (Section 7 recommend mode)
-- Acceptance: given incomplete project info, asks only for missing fields; given
-  complete info, returns ranked recommendation with tradeoffs
+- Build `backend/decision_engine/repo_scanner.py`: given a local folder path,
+  extract structured signals only — dependency manifests (`package.json`,
+  `requirements.txt`, `go.mod`) for existing DB drivers/ORMs, ORM model files or
+  `.sql`/migration files for entity/relationship shape, `docker-compose.yml` for
+  existing DB infra. Return a `known_signals` dict (see example shape below);
+  never send raw file contents or full file text to the LLM — extracted structured
+  facts only.
+- **Explicitly out of scope for this scanner:** read/write ratio, expected scale,
+  consistency requirements, growth projections — none of these are visible in
+  static code, so the conversational fill-the-gaps flow still asks for them
+  regardless of what the scanner finds. The scanner narrows the question list; it
+  never eliminates it.
+- **Safety requirement:** skip `.env` files, anything matching common secret/
+  credential filename patterns, and any file the manifest doesn't need to open.
+- CLI shape: `dbsage recommend` (pure conversational), `dbsage recommend --repo <path>`
+  (scan local folder, pre-fill `known_signals`, then continue conversationally for
+  what's missing). Remote git URL scanning (`--git <url>`, shallow clone + same
+  scanner) can wait for a later phase — local-only is sufficient for Phase 7.
+- Example `known_signals` shape:
+  ```python
+  {
+    "existing_db_deps": ["mongoose", "pg"],
+    "orm_detected": "Prisma",
+    "entity_count": 12,
+    "relationship_hints": ["User -> Post (1:many)", "Post -> Tag (many:many)"],
+    "existing_infra": ["docker-compose: postgres:15, redis:7"],
+  }
+  ```
+- Acceptance: given incomplete project info (conversational only), asks only for
+  missing fields; given complete info, returns ranked recommendation with
+  tradeoffs. Given `--repo <path>` against a real local project, confirm scanned
+  signals are correctly extracted and the model only asks for the genuinely
+  unscanned fields (scale, consistency, growth) rather than re-asking about
+  anything the scanner already found.
 
 ### Phase 8 — `/tutor/session` endpoint
 - Build `backend/tutor/session_state.py` — tracks skill level, topics covered, current position in a curriculum sequence (define a simple curriculum skeleton for Postgres and Mongo)

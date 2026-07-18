@@ -9,7 +9,7 @@ validation phase (Ollama + Chroma + Docker sandbox, zero recurring cost).
 
 ## Status
 
-Phases 1-5 complete (see PROJECT.md Section 10): `backend/llm/client.py`
+Phases 1-7 complete (see PROJECT.md Section 10): `backend/llm/client.py`
 provides the single LLM interface (Ollama, `qwen2.5-coder:14b`, temperature 0),
 the RAG pipeline (`backend/rag/ingest.py` + `retrieve.py`) serves curated
 PostgreSQL 17 and MongoDB 8.0 docs from Chroma via all-MiniLM-L6-v2 embeddings,
@@ -24,8 +24,19 @@ found, the CLI prints a visible `[unverified — no matching documentation
 found]` flag. Phase 5 adds the SQLite semantic retrieval cache
 (`backend/cache/semantic_cache.py`, cosine similarity >= 0.92 reuses cached
 chunk IDs and skips the vector search — never the LLM call); `/ask` reports
-`cache_hit`/`cache_similarity`/`timings`. Remaining modules are stubs pending
-their build phase.
+`cache_hit`/`cache_similarity`/`timings`. Phase 6 adds the 37-entry eval set
+(`backend/eval/eval_set.jsonl`) and runner (`run_eval.py`); measured baselines
+with human-review notes: `baseline_v1.md` (pre-retrieval-fix reference,
+entry-level correctness 88.9%) and `baseline_v2.md` (current regression
+baseline after the same-document min-2 retrieval supplement, 92.6% — clears
+the MVP's >=90% gate). Phase 7 adds `/recommend`
+(`backend/decision_engine/rubric.py` — deterministic required-inputs check,
+asks only for missing fields without an LLM call; plus
+`repo_scanner.py` — structured-signals-only local repo scan that pre-fills
+stack/data-shape and never opens .env/credential-pattern files) and the CLI
+commands `dbsage recommend` (conversational) / `dbsage recommend --repo <path>`
+(`--no-input` lists missing fields and exits 2 for scripting). Remaining
+modules are stubs pending their build phase.
 
 Known model limitation (2026-07-17): qwen2.5-coder:14b does not reliably honor
 Rule 2 on its own — for off-knowledge-base questions it answers from memory and

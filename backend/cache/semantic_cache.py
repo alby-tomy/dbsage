@@ -12,6 +12,7 @@ O(n) scan per lookup is fine for a local, single-user cache.
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,7 +46,7 @@ def lookup(
     Result: {"chunk_ids": list[str], "similarity": float, "cached_query": str}.
     """
     query_vec = np.asarray(query_embedding, dtype=np.float32).ravel()
-    with _connect() as conn:
+    with closing(_connect()) as conn:
         rows = conn.execute(
             "SELECT query, query_embedding, retrieved_chunk_ids FROM semantic_cache"
         ).fetchall()
@@ -70,7 +71,7 @@ def store(query: str, query_embedding: np.ndarray, chunk_ids: list[str]) -> None
     """Cache the retrieval outcome for a query (empty chunk_ids is valid —
     it caches the "nothing relevant in the KB" outcome)."""
     blob = np.asarray(query_embedding, dtype=np.float32).ravel().tobytes()
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute(
             "INSERT INTO semantic_cache "
             "(query, query_embedding, retrieved_chunk_ids, timestamp) "
@@ -85,5 +86,5 @@ def store(query: str, query_embedding: np.ndarray, chunk_ids: list[str]) -> None
 
 
 def clear() -> None:
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute("DELETE FROM semantic_cache")

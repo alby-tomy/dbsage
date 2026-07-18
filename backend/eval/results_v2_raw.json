@@ -1,0 +1,1300 @@
+[
+  {
+    "entry": {
+      "id": "pg-mvcc-001",
+      "db": "postgres",
+      "topic": "mvcc",
+      "category": "on-kb",
+      "question": "how does MVCC work in Postgres",
+      "key_facts": [
+        "snapshot",
+        "xmin|xmax|row version|versions of rows|multiple versions|old versions",
+        "without blocking|never blocks|not block|non-blocking",
+        "vacuum|dead tuple"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/mvcc.html (ch. 13)"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: PostgreSQL uses Multi-Version Concurrency Control (MVCC) to manage concurrent transactions by maintaining multiple versions of data, allowing readers and writers to operate without blocking each other.\n\nDetailed Explanation: In PostgreSQL 17, MVCC ensures that each transaction sees a consistent snapshot of the database as it was at the start of the transaction. This is achieved by keeping old versions of rows when they are updated or deleted, rather than locking them. Each transaction has its own snapshot, which includes all changes committed before the transaction began. This approach prevents readers from seeing uncommitted data and writers from blocking readers, thus improving concurrency.\n\nExample: Consider two transactions, T1 and T2. If T1 starts reading a row at time t1 and then T2 updates that row at time t2, T1 will still see the version of the row as it was before T2's update because it operates on its own snapshot taken at t1.\n\nLimitations: While MVCC improves concurrency, it can lead to increased storage usage due to the retention of old row versions. Additionally, heavily updated tables may require careful tuning of autovacuum settings to manage bloat effectively.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "snapshot",
+      "xmin|xmax|row version|versions of rows|multiple versions|old versions",
+      "without blocking|never blocks|not block|non-blocking",
+      "vacuum|dead tuple"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 7053.3,
+      "llm_ms": 164843.3
+    },
+    "sources": [
+      "postgres/17/mvcc#000",
+      "postgres/17/mvcc#001",
+      "postgres/17/mvcc#006",
+      "postgres/17/mvcc#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-mvcc-002",
+      "db": "postgres",
+      "topic": "mvcc",
+      "category": "on-kb",
+      "question": "What are dead tuples in PostgreSQL and how is their space reclaimed?",
+      "key_facts": [
+        "dead tuple|dead row|expired row|old row version|old version",
+        "vacuum",
+        "update|delete",
+        "bloat|reclaim|reuse"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/routine-vacuuming.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: Dead tuples in PostgreSQL are expired row versions that accumulate as a result of UPDATE and DELETE operations under MVCC. Their space is reclaimed using the VACUUM command, which reclaims storage occupied by dead tuples for reuse.\n\nDetailed Explanation:\nIn PostgreSQL 17, Multi-Version Concurrency Control (MVCC) allows multiple transactions to read and write data concurrently without locking rows. As a result of UPDATE and DELETE operations, old row versions become \"dead tuples.\" These dead tuples are not immediately removed from the database but remain until they are no longer visible to any running transaction.\n\nThe VACUUM command is used to reclaim the storage occupied by these dead tuples so that it can be reused by new rows. There are two types of VACUUM:\n- **Plain VACUUM**: Runs in parallel with normal reading and writing operations, making it less disruptive.\n- **VACUUM FULL**: Rewrites the entire table to reclaim space but requires an exclusive lock on the table, which can be more disruptive.\n\nPostgreSQL also runs an autovacuum daemon by default. This daemon automatically vacuums tables when the number of dead tuples exceeds configurable thresholds and also runs ANALYZE to update planner statistics. Long-running transactions can delay cleanup because dead tuples cannot be removed while any snapshot might still need them, which is why idle-in-transaction sessions can cause table bloat.\n\nExample:\n```sql\nVACUUM products;  -- Reclaims storage from dead tuples in the 'products' table.\n```\n\nLimitations:\n- Long-running transactions can delay VACUUM operations and lead to table bloat.\n- VACUUM FULL requires an exclusive lock on the table, which can be disruptive.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "dead tuple|dead row|expired row|old row version|old version",
+      "vacuum",
+      "update|delete",
+      "bloat|reclaim|reuse"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 42.8,
+      "llm_ms": 155086.1
+    },
+    "sources": [
+      "postgres/17/mvcc#004",
+      "postgres/17/mvcc#005",
+      "postgres/17/mvcc#002",
+      "postgres/17/crud#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-mvcc-003",
+      "db": "postgres",
+      "topic": "mvcc",
+      "category": "on-kb",
+      "question": "What is transaction ID wraparound in PostgreSQL and how is it prevented?",
+      "key_facts": [
+        "32-bit|32 bit|wraparound|wrap around",
+        "freez|frozen",
+        "vacuum"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/routine-vacuuming.html#VACUUM-FOR-WRAPAROUND"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: Transaction IDs in PostgreSQL are 32-bit counters, which can lead to wraparound if not managed properly. This is prevented by the VACUUM process, which freezes old committed row versions to allow safe reuse of transaction IDs.\n\nDetailed Explanation:\nTransaction IDs (XIDs) in PostgreSQL are used to track changes made by transactions. Since XIDs are 32-bit counters, they can eventually wrap around after reaching their maximum value. This wraparound can lead to issues where the database cannot distinguish between old and new transactions, potentially corrupting data integrity.\n\nTo prevent transaction ID wraparound, PostgreSQL uses a process called VACUUM. The VACUUM command \"freezes\" old committed row versions by marking them as visible to all future transactions. This freezing allows the system to safely reuse transaction IDs without causing conflicts. Regular (auto)vacuuming is essential to ensure that this process occurs frequently enough to prevent wraparound issues.\n\nExample:\n```sql\nVACUUM;\n```\n\nLimitations:\n- If a table goes too long without vacuuming, PostgreSQL will first issue warnings and eventually refuse new commands to protect data integrity.\n- The frequency of VACUUM runs depends on the workload and transaction volume. In high-write environments, more frequent vacuuming may be necessary.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "32-bit|32 bit|wraparound|wrap around",
+      "freez|frozen",
+      "vacuum"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 162.0,
+      "llm_ms": 131239.7
+    },
+    "sources": [
+      "postgres/17/mvcc#005",
+      "postgres/17/mvcc#002",
+      "postgres/17/transactions-acid#004",
+      "postgres/17/transactions-acid#001"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-idx-001",
+      "db": "postgres",
+      "topic": "indexing",
+      "category": "on-kb",
+      "question": "When is a BRIN index a better choice than a B-tree index in PostgreSQL?",
+      "key_facts": [
+        "block range",
+        "physical|correlat|append-only|insertion order",
+        "small"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/brin.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17  \n\nSummary: A BRIN index is a better choice than a B-tree index for large tables whose rows correlate with physical order, such as append-only timestamp data.\n\nDetailed Explanation:\nBRIN (Block Range Index) indexes are designed to be very small and effective for large datasets where the data has a high degree of correlation with its physical storage order. They store summaries of value ranges per block range rather than indexing every row individually. This makes them much more space-efficient compared to B-tree indexes, which can become large and slow as the table grows.\n\nBRIN indexes are particularly useful in scenarios like time-series data or append-only logs where new rows are always added at the end. In such cases, a BRIN index can provide good performance for queries that involve range scans without the overhead of maintaining a full B-tree index.\n\nExample:\n```sql\nCREATE INDEX idx_large_table_brin ON large_table USING BRIN (timestamp_column);\n```\n\nLimitations:\n- BRIN indexes are not suitable for tables with high update rates or where data is frequently moved around, as they do not track individual row changes.\n- They are less effective for small tables or tables where the data does not have a clear physical order.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "block range",
+      "physical|correlat|append-only|insertion order",
+      "small"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 130.1,
+      "llm_ms": 116454.0
+    },
+    "sources": [
+      "postgres/17/indexing#003",
+      "postgres/17/indexing#005",
+      "postgres/17/indexing#002",
+      "postgres/17/indexing#000"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-idx-002",
+      "db": "postgres",
+      "topic": "indexing",
+      "category": "on-kb",
+      "question": "How do multicolumn B-tree indexes work in PostgreSQL, and when should I prefer one over two single-column indexes?",
+      "key_facts": [
+        "leftmost|leading",
+        "equality",
+        "together|combined|both columns"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/indexes-multicolumn.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17  \n\nSummary: Multicolumn B-tree indexes in PostgreSQL can cover up to 32 columns. They are most efficient when there are constraints on the leading (leftmost) columns.\n\nDetailed Explanation:\nIn PostgreSQL 17, a multicolumn B-tree index is created by specifying multiple columns in the `CREATE INDEX` statement. For example:\n\n```sql\nCREATE INDEX idx_orders_cust_date ON orders (customer_id, order_date);\n```\n\nThis composite index can efficiently handle queries that filter or sort on both `customer_id` and `order_date`. The index is most effective when there are constraints on the leading columns (`customer_id` in this case). For instance, a query filtering by `customer_id` alone will benefit from the index, as well as a query filtering by both `customer_id` and `order_date`.\n\nHowever, queries that only filter or sort on `order_date` alone will not be as efficient because the leading column (`customer_id`) is not constrained. In such cases, separate single-column indexes might perform better.\n\nWhen to prefer a composite index over two single-column indexes:\n- **Routine filtering/sorting together**: If your application frequently queries data based on multiple columns together (e.g., `WHERE customer_id = 1 AND order_date > '2023-01-01'`), a composite index is more efficient.\n- **Efficiency in space and maintenance**: A single composite index can be more space-efficient and easier to maintain than two separate indexes.\n\nExample:\n```sql\n-- Creating a composite index\nCREATE INDEX idx_orders_cust_date ON orders (customer_id, order_date);\n\n-- Query that benefits from the composite index\nSELECT * FROM orders WHERE customer_id = 1 AND order_date > '2023-01-01';\n```\n\nLimitations:\n- Queries filtering only on non-leading columns are less efficient.\n- The number of indexed columns is limited to 32.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "leftmost|leading",
+      "together|combined|both columns"
+    ],
+    "missing": [
+      "equality"
+    ],
+    "coverage": 0.6666666666666666,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 142.3,
+      "llm_ms": 136634.6
+    },
+    "sources": [
+      "postgres/17/indexing#003",
+      "postgres/17/indexing#005",
+      "postgres/17/indexing#002",
+      "postgres/17/indexing#000"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-idx-003",
+      "db": "postgres",
+      "topic": "indexing",
+      "category": "on-kb",
+      "question": "Which PostgreSQL index type should I use for jsonb containment and array queries?",
+      "key_facts": [
+        "gin",
+        "inverted"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/indexes-types.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: For JSONB containment and array queries, you should use a GIN (Generalized Inverted Index) index.\n\nDetailed Explanation: \nPostgreSQL's GIN index is specifically designed to handle composite values where one item contains many keys. This makes it ideal for queries involving JSONB containment (`@>`) and array operations like membership checks (`@>`). The GIN index allows efficient querying of these complex data types by storing a set of keys or paths, which can be quickly searched.\n\nExample:\n```sql\nCREATE INDEX idx_orders_jsonb ON orders USING GIN (order_details);\n```\n\nLimitations: \n- GIN indexes can consume more storage space compared to B-tree indexes.\n- They may require more maintenance overhead during updates and deletions due to the need to update the index structure.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "gin",
+      "inverted"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 43.5,
+      "llm_ms": 89166.8
+    },
+    "sources": [
+      "postgres/17/indexing#003",
+      "postgres/17/indexing#002",
+      "postgres/17/indexing#000",
+      "postgres/17/indexing#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-txn-001",
+      "db": "postgres",
+      "topic": "transactions",
+      "category": "on-kb",
+      "question": "What transaction isolation levels does PostgreSQL support, and how does the default behave?",
+      "key_facts": [
+        "read committed",
+        "repeatable read",
+        "serializable",
+        "statement"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/transaction-iso.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: PostgreSQL supports three distinct isolation levels: Read Committed (default), Repeatable Read, and Serializable. The default isolation level is Read Committed.\n\nDetailed Explanation:\nPostgreSQL implements three isolation levels based on SQL standards:\n\n1. **Read Committed** (Default) — Each statement sees a snapshot of data committed before that statement began. This means that two successive SELECTs in one transaction can see different data if other transactions commit between them, allowing for nonrepeatable reads and phantom reads.\n\n2. **Repeatable Read** — The whole transaction sees a snapshot taken at its first statement. Nonrepeatable and phantom reads are prevented. However, concurrent updates to the same row cause serialization failures (`could not serialize access due to concurrent update`), which the application must handle by retrying transactions.\n\n3. **Serializable** — This is the strictest level, behaving like Repeatable Read but additionally detecting situations where transaction interleaving is inconsistent with any serial execution. It uses Serializable Snapshot Isolation (SSI) and raises serialization failures on conflict, requiring applications to be prepared for retries.\n\nExample:\n```sql\nBEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;\n-- Transaction logic here\nCOMMIT;\n```\n\nLimitations: The Read Uncommitted isolation level is not supported in PostgreSQL; it behaves identically to Read Committed.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "read committed",
+      "repeatable read",
+      "serializable",
+      "statement"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 138.7,
+      "llm_ms": 135352.1
+    },
+    "sources": [
+      "postgres/17/transactions-acid#001",
+      "postgres/17/transactions-acid#005",
+      "postgres/17/transactions-acid#003",
+      "postgres/17/transactions-acid#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-txn-002",
+      "db": "postgres",
+      "topic": "transactions",
+      "category": "on-kb",
+      "question": "How do savepoints work inside a PostgreSQL transaction?",
+      "key_facts": [
+        "savepoint",
+        "rollback to",
+        "partial|part of|without rolling back the whole|without rolling back completely"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/tutorial-transactions.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: Savepoints allow partial rollback within a transaction, enabling finer control over error recovery and undo operations.\n\nDetailed Explanation: In PostgreSQL 17, savepoints are used to create points of rollback within a larger transaction. This means that if an error occurs after a savepoint is set, you can roll back the transaction to that savepoint without discarding all changes made in the transaction. Savepoints are particularly useful for complex transactions where partial success or failure needs to be managed.\n\nExample:\n```sql\nBEGIN;\nUPDATE accounts SET balance = balance - 100.00 WHERE name = 'Alice';\nSAVEPOINT before_bob;\nUPDATE accounts SET balance = balance + 100.00 WHERE name = 'Bob';\nROLLBACK TO before_bob;  -- undo only the second update\nUPDATE accounts SET balance = balance + 100.00 WHERE name = 'Carol';\nCOMMIT;\n```\n\nIn this example, if an error occurs after updating Bob's account, rolling back to `before_bob` will undo only the update to Bob's account, leaving Alice's and Carol's updates intact.\n\nLimitations: Savepoints can increase complexity in transaction management and should be used judiciously. They also do not affect the visibility of the transaction to other concurrent transactions; they only control the state within the current transaction.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "savepoint",
+      "rollback to",
+      "partial|part of|without rolling back the whole|without rolling back completely"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 114.0,
+      "llm_ms": 129958.6
+    },
+    "sources": [
+      "postgres/17/transactions-acid#002",
+      "postgres/17/transactions-acid#001",
+      "postgres/17/transactions-acid#005",
+      "postgres/17/transactions-acid#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-txn-003",
+      "db": "postgres",
+      "topic": "transactions",
+      "category": "on-kb",
+      "question": "What happens when two concurrent transactions try to update the same row in PostgreSQL under Read Committed?",
+      "key_facts": [
+        "wait|block",
+        "commit",
+        "re-evaluat|reevaluat|recheck|re-check"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/transaction-iso.html#XACT-READ-COMMITTED"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: Two concurrent transactions trying to update the same row in PostgreSQL under Read Committed will serialize on the row lock. The second updater waits for the first transaction to complete, and then re-evaluates its WHERE condition against the updated row version before proceeding.\n\nDetailed Explanation:\nIn PostgreSQL 17, when two transactions attempt to update the same row concurrently under the Read Committed isolation level, they serialize on the row lock. This means that one transaction must wait for the other to finish its operation on the row. Once the first transaction commits or rolls back, the second transaction re-evaluates its WHERE condition against the updated row version. If the condition still matches, it proceeds with the update; otherwise, it may need to retry or handle the situation accordingly.\n\nExample:\n```sql\n-- Transaction 1\nBEGIN;\nUPDATE accounts SET balance = balance - 50 WHERE name = 'Alice';\n-- (waits for Transaction 2 to complete)\n\n-- Transaction 2\nBEGIN;\nUPDATE accounts SET balance = balance + 50 WHERE name = 'Alice';\nCOMMIT;\n\n-- Transaction 1 continues\nCOMMIT;\n```\n\nLimitations:\n- This behavior can lead to increased contention and potential performance issues if many transactions are trying to update the same row concurrently.\n- The application must be designed to handle serialization failures and retries.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "wait|block",
+      "commit",
+      "re-evaluat|reevaluat|recheck|re-check"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 133.6,
+      "llm_ms": 137224.1
+    },
+    "sources": [
+      "postgres/17/transactions-acid#004",
+      "postgres/17/transactions-acid#003",
+      "postgres/17/transactions-acid#001",
+      "postgres/17/mvcc#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-crud-001",
+      "db": "postgres",
+      "topic": "crud",
+      "category": "on-kb",
+      "question": "How do I do an upsert in PostgreSQL?",
+      "key_facts": [
+        "on conflict",
+        "do update",
+        "excluded|do nothing"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/sql-insert.html#SQL-ON-CONFLICT"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: Upsert (insert or update) operations in PostgreSQL can be performed using the `INSERT ... ON CONFLICT` syntax.\n\nDetailed Explanation:\nIn PostgreSQL, you can perform an upsert operation using the `INSERT ... ON CONFLICT` clause. This allows you to insert a new row if it does not exist, or update the existing row if there is a conflict (e.g., a unique constraint violation).\n\nHere are some examples:\n\n1. **Basic Upsert:**\n   ```sql\n   INSERT INTO counters (key, value) VALUES ('hits', 1)\n   ON CONFLICT (key) DO UPDATE SET value = counters.value + EXCLUDED.value;\n   ```\n   In this example, if a row with the key 'hits' already exists, its value will be incremented by 1.\n\n2. **Upsert with No Action on Conflict:**\n   ```sql\n   INSERT INTO seen_urls (url) VALUES ('https://x') ON CONFLICT DO NOTHING;\n   ```\n   This will insert the URL if it does not exist; otherwise, it will do nothing.\n\n3. **Using `RETURNING` to Fetch Inserted/Updated Data:**\n   ```sql\n   INSERT INTO users (email) VALUES ('a@example.com') RETURNING id;\n   ```\n   This will return the ID of the inserted or updated user.\n\nLimitations:\n- The `ON CONFLICT` clause requires a unique constraint on the columns being checked for conflicts.\n- The behavior and available options may vary slightly between different PostgreSQL versions. For example, features like `RETURNING` on `MERGE` are specific to version 17.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "on conflict",
+      "do update",
+      "excluded|do nothing"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 105.9,
+      "llm_ms": 149312.2
+    },
+    "sources": [
+      "postgres/17/crud#001",
+      "postgres/17/crud#000",
+      "postgres/17/crud#005",
+      "postgres/17/crud#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-crud-002",
+      "db": "postgres",
+      "topic": "crud",
+      "category": "on-kb",
+      "question": "What does the RETURNING clause do in PostgreSQL?",
+      "key_facts": [
+        "returning",
+        "insert|update|delete",
+        "generated|without a separate|avoid|follow-up"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/dml-returning.html"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: The `RETURNING` clause in PostgreSQL allows you to return data from inserted, updated, or deleted rows as part of the same query. This can be used to fetch generated keys or other values without needing a separate SELECT statement.\n\nDetailed Explanation:\nThe `RETURNING` clause is useful for retrieving specific columns from the affected rows after performing an INSERT, UPDATE, DELETE, or MERGE operation. It provides immediate feedback on what was inserted, updated, or deleted, which can be particularly helpful in applications that need to process or display this information immediately.\n\nFor example, when inserting a new row and needing the generated primary key:\n```sql\nINSERT INTO users (email) VALUES ('a@example.com') RETURNING id;\n```\n\nIn the context of MERGE operations, `RETURNING` can also be used with the `merge_action()` function to report which action was taken per row:\n```sql\nMERGE INTO customer_account ca\nUSING recent_transactions t ON t.customer_id = ca.customer_id\nWHEN MATCHED THEN\n  UPDATE SET balance = ca.balance + t.transaction_value\nWHEN NOT MATCHED THEN\n  INSERT (customer_id, balance) VALUES (t.customer_id, t.transaction_value)\nRETURNING merge_action(), customer_id, balance;\n```\n\nLimitations:\n- The `RETURNING` clause is not available in versions of PostgreSQL prior to 9.1.\n- In MERGE operations, the use of `RETURNING` with `merge_action()` is specific to PostgreSQL 17 and later.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "returning",
+      "insert|update|delete",
+      "generated|without a separate|avoid|follow-up"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 154.5,
+      "llm_ms": 131078.4
+    },
+    "sources": [
+      "postgres/17/crud#005",
+      "postgres/17/crud#001"
+    ]
+  },
+  {
+    "entry": {
+      "id": "pg-crud-003",
+      "db": "postgres",
+      "topic": "crud",
+      "category": "on-kb",
+      "question": "Which MERGE features are new in PostgreSQL 17 that are not available in PostgreSQL 16?",
+      "key_facts": [
+        "returning",
+        "when not matched by source",
+        "merge_action|merge action"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/sql-merge.html + release notes 17"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: PostgreSQL 17 introduces two new features for the `MERGE` command compared to PostgreSQL 16: the `RETURNING` clause and the `WHEN NOT MATCHED BY SOURCE` clause.\n\nDetailed Explanation:\n- **RETURNING Clause**: In PostgreSQL 17, the `MERGE` statement can now include a `RETURNING` clause. This allows you to return data from the rows that were affected by the merge operation. The `merge_action()` function within the `RETURNING` clause provides information about whether each row was inserted, updated, or deleted.\n  \n- **WHEN NOT MATCHED BY SOURCE Clause**: PostgreSQL 17 also introduces the `WHEN NOT MATCHED BY SOURCE` clause in the `MERGE` statement. This clause allows you to specify actions for rows in the target table that do not have a match in the source table.\n\nExample:\n```sql\nMERGE INTO customer_account ca\nUSING recent_transactions t ON t.customer_id = ca.customer_id\nWHEN MATCHED THEN\n  UPDATE SET balance = ca.balance + t.transaction_value\nWHEN NOT MATCHED THEN\n  INSERT (customer_id, balance) VALUES (t.customer_id, t.transaction_value)\nWHEN NOT MATCHED BY SOURCE THEN\n  DELETE;\n```\n\nLimitations:\n- These features are specific to PostgreSQL 17 and are not available in earlier versions like PostgreSQL 16.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "returning",
+      "when not matched by source",
+      "merge_action|merge action"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 269.1,
+      "llm_ms": 112702.9
+    },
+    "sources": [
+      "postgres/17/crud#005",
+      "postgres/17/crud#000",
+      "postgres/17/transactions-acid#000",
+      "postgres/17/mvcc#006"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-agg-001",
+      "db": "mongo",
+      "topic": "aggregation-pipeline",
+      "category": "on-kb",
+      "question": "How do I join two collections in MongoDB?",
+      "key_facts": [
+        "$lookup",
+        "left outer",
+        "array",
+        "unwind"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/lookup/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: Use the `$lookup` stage in the aggregation pipeline to perform a left outer join between two collections.\n\nDetailed Explanation: In MongoDB, you can join two collections using the `$lookup` stage within an aggregation pipeline. The `$lookup` stage performs a left outer join and adds an array field containing the matching documents from the joined collection. Here is an example:\n\n```javascript\ndb.orders.aggregate([\n  {\n    $lookup: {\n      from: \"customers\",\n      localField: \"customer_id\",\n      foreignField: \"_id\",\n      as: \"customer\"\n    }\n  },\n  { $unwind: \"$customer\" }\n])\n```\n\nIn this example, the `orders` collection is joined with the `customers` collection. The `localField` in the `orders` collection (`customer_id`) is matched with the `foreignField` in the `customers` collection (`_id`). The result is an array of matching customer documents added to each order document. The `$unwind` stage is then used to flatten this array into individual joined documents, similar to a SQL JOIN result.\n\nLimitations: \n- The `$lookup` stage requires that the collections being joined are in the same database.\n- The join operation can be resource-intensive and may impact performance on large datasets.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "$lookup",
+      "left outer",
+      "array",
+      "unwind"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 69.0,
+      "llm_ms": 132817.4
+    },
+    "sources": [
+      "mongo/8/aggregation-pipeline#003",
+      "mongo/8/aggregation-pipeline#001",
+      "mongo/8/aggregation-pipeline#000",
+      "mongo/8/crud#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-agg-002",
+      "db": "mongo",
+      "topic": "aggregation-pipeline",
+      "category": "on-kb",
+      "question": "What does $unwind do in a MongoDB aggregation pipeline?",
+      "key_facts": [
+        "array",
+        "one document per|per array element|each element|one output document|deconstruct"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/unwind/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: The `$unwind` stage deconstructs an array field, outputting one document per array element.\n\nDetailed Explanation: In a MongoDB aggregation pipeline, the `$unwind` stage is used to transform each input document into multiple output documents by expanding an array field into separate documents for each element in the array. This allows you to process and analyze individual elements within an array as separate entities.\n\nExample:\n```javascript\ndb.orders.aggregate([\n  { $match: { status: \"urgent\" } },\n  { $unwind: \"$items\" }\n])\n```\nIn this example, if the `orders` collection contains documents with an `items` array field, the `$unwind` stage will output a separate document for each item in the `items` array.\n\nLimitations:\n- The `$unwind` stage requires that the specified field is an array. If the field is not an array or does not exist, the document will be excluded from the output.\n- By default, `$unwind` excludes documents where the array field is empty. To include these documents as well, you can use the `preserveNullAndEmptyArrays: true` option.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "array",
+      "one document per|per array element|each element|one output document|deconstruct"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 57.9,
+      "llm_ms": 114303.2
+    },
+    "sources": [
+      "mongo/8/aggregation-pipeline#000",
+      "mongo/8/aggregation-pipeline#001",
+      "mongo/8/aggregation-pipeline#002",
+      "mongo/8/aggregation-pipeline#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-agg-003",
+      "db": "mongo",
+      "topic": "aggregation-pipeline",
+      "category": "on-kb",
+      "question": "Where should $match be placed in a MongoDB aggregation pipeline and why?",
+      "key_facts": [
+        "early|first|beginning",
+        "index",
+        "reduce|fewer"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/core/aggregation-pipeline-optimization/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0  \n\nSummary: The `$match` stage should be placed early in the aggregation pipeline, ideally as the first stage, to leverage indexes effectively.\n\nDetailed Explanation: In MongoDB's aggregation framework, the `$match` stage is used to filter documents. Placing `$match` early in the pipeline allows the database to use indexes more efficiently. Indexes can serve a leading `$match` or `$sort` stage, which helps in quickly filtering and sorting documents before they are processed by subsequent stages. This optimization reduces the amount of data that needs to be processed in later stages, improving overall performance.\n\nExample:\n```javascript\ndb.orders.aggregate([\n  { $match: { status: \"urgent\" } },\n  { $group: { _id: \"$productName\", sumQuantity: { $sum: \"$quantity\" } } }\n])\n```\nIn this example, the `$match` stage filters orders with a status of \"urgent\" first. This allows the database to use any relevant indexes on the `status` field before proceeding to the `$group` stage.\n\nLimitations:\n- If `$match` is placed after stages that transform documents (e.g., `$project`, `$unwind`), it cannot benefit from indexes.\n- The effectiveness of index usage depends on the presence and relevance of appropriate indexes in the database.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "early|first|beginning",
+      "index",
+      "reduce|fewer"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 217.6,
+      "llm_ms": 125565.4
+    },
+    "sources": [
+      "mongo/8/aggregation-pipeline#001",
+      "mongo/8/aggregation-pipeline#005",
+      "mongo/8/aggregation-pipeline#003",
+      "mongo/8/aggregation-pipeline#000"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-idx-001",
+      "db": "mongo",
+      "topic": "indexing",
+      "category": "on-kb",
+      "question": "What is the ESR rule for ordering fields in a MongoDB compound index?",
+      "key_facts": [
+        "equality",
+        "sort",
+        "range"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/tutorial/equality-sort-range-guideline/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0  \n\nSummary: The ESR rule is an official guideline for ordering fields in a MongoDB compound index.\n\nDetailed Explanation:  \nThe ESR rule stands for **E**quality, **S**orting, and **R**ange. According to this rule, fields should be ordered first by those tested for equality, then by those used for sorting, and finally by those tested by range. This ordering allows the index to efficiently satisfy equality filters, deliver documents already in sort order (thus avoiding an in-memory sort), and narrow down results using range queries.\n\nExample:  \n```javascript\ndb.orders.createIndex({ customer_id: 1, date: -1, price: 1 })\n```\nIn this example, `customer_id` is used for equality filtering, `date` for sorting, and `price` for range queries.\n\nLimitations:  \n- The ESR rule is a guideline and not a strict requirement. However, following it can lead to more efficient query performance.\n- The effectiveness of the ESR rule depends on the specific queries being executed against the index.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "equality",
+      "sort",
+      "range"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 35.9,
+      "llm_ms": 120562.2
+    },
+    "sources": [
+      "mongo/8/indexing#002",
+      "mongo/8/indexing#003",
+      "mongo/8/indexing#001",
+      "mongo/8/indexing#000"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-idx-002",
+      "db": "mongo",
+      "topic": "indexing",
+      "category": "on-kb",
+      "question": "What is a TTL index in MongoDB and how do I create one?",
+      "key_facts": [
+        "expireafterseconds",
+        "delet|remov|expir",
+        "date"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/core/index-ttl/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: A TTL (Time-To-Live) index in MongoDB automatically deletes documents after a specified period based on a date field.\n\nDetailed Explanation: A TTL index is used to expire documents from a collection after a certain amount of time has passed since the document was created or last updated. This is particularly useful for temporary data that should not persist indefinitely, such as session records or logs. To create a TTL index, you specify the field containing the date and the number of seconds after which the document should expire.\n\nExample:\n```javascript\ndb.collection.createIndex({ createdAt: 1 }, { expireAfterSeconds: 3600 })\n```\nThis command creates a TTL index on the `createdAt` field, causing documents to be automatically deleted one hour (3600 seconds) after their `createdAt` timestamp.\n\nLimitations: The TTL index only works on fields of type Date. Additionally, MongoDB does not guarantee immediate deletion; it may take up to 60 seconds for a document to be removed after its expiration time due to background processing.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "expireafterseconds",
+      "delet|remov|expir",
+      "date"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 105.0,
+      "llm_ms": 107687.1
+    },
+    "sources": [
+      "mongo/8/indexing#000",
+      "mongo/8/indexing#003",
+      "mongo/8/indexing#005",
+      "mongo/8/indexing#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-idx-003",
+      "db": "mongo",
+      "topic": "indexing",
+      "category": "on-kb",
+      "question": "What is a covered query in MongoDB?",
+      "key_facts": [
+        "covered",
+        "index",
+        "without fetching|index alone|from the index|without examining|not need to fetch"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/core/query-optimization/#covered-query"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: A covered query in MongoDB is one where all fields required by the query are present in an index, allowing MongoDB to return results directly from the index without accessing the actual documents.\n\nDetailed Explanation: In MongoDB, a query is considered **covered** if it can be answered entirely using the data stored in an index. This means that the index contains all the fields needed for filtering and returning the results. When a query is covered, MongoDB uses only the index to fetch the required data, which significantly improves performance by reducing the need to access the actual documents.\n\nTo verify whether a query is covered, you can use the `explain(\"executionStats\")` method. This will show if the query execution plan (`IXSCAN`) uses an index scan instead of a collection scan (`COLLSCAN`). Additionally, comparing `totalDocsExamined` against `nReturned` can help confirm that only indexed data was used.\n\nExample:\n```javascript\ndb.users.createIndex({ email: 1, name: 1 });\ndb.users.find({ email: \"ada@example.com\" }, { name: 1 }).explain(\"executionStats\");\n```\n\nIn this example, if the query is covered, `totalDocsExamined` should equal `nReturned`, and the execution plan should show an `IXSCAN`.\n\nLimitations:\n- Covered queries require that all fields needed by the query are indexed.\n- Indexes introduce write overhead since each insert/update/delete operation must update the index.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "covered",
+      "index",
+      "without fetching|index alone|from the index|without examining|not need to fetch"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 219.4,
+      "llm_ms": 132788.5
+    },
+    "sources": [
+      "mongo/8/indexing#005",
+      "mongo/8/crud#002",
+      "mongo/8/indexing#000",
+      "mongo/8/aggregation-pipeline#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-txn-001",
+      "db": "mongo",
+      "topic": "transactions",
+      "category": "on-kb",
+      "question": "Are writes to a single document atomic in MongoDB?",
+      "key_facts": [
+        "atomic",
+        "embedded",
+        "multi-document|multiple documents"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/core/write-operations-atomicity/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: Writes to a single document are always atomic in MongoDB.\n\nDetailed Explanation: In MongoDB, a write operation on a single document is guaranteed to be atomic, even if it modifies multiple embedded documents and arrays within that document. This atomicity is inherent to MongoDB's data model, which encourages embedding related data into one document to minimize the need for multi-document transactions.\n\nExample:\n```javascript\ndb.collection.updateOne(\n  { _id: 1 },\n  { $set: { field1: \"value1\", field2: \"value2\" } }\n);\n```\nIn this example, the update operation on a single document is atomic.\n\nLimitations: This atomicity guarantee applies only to single-document writes. Multi-document transactions are available but come with additional performance and operational costs compared to single-document operations.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "atomic",
+      "embedded",
+      "multi-document|multiple documents"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 102.1,
+      "llm_ms": 97352.7
+    },
+    "sources": [
+      "mongo/8/transactions#001",
+      "mongo/8/transactions#003",
+      "mongo/8/transactions#005",
+      "mongo/8/transactions#002"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-txn-002",
+      "db": "mongo",
+      "topic": "transactions",
+      "category": "on-kb",
+      "question": "What limits and settings should I know when using multi-document transactions in MongoDB?",
+      "key_facts": [
+        "60 second|60-second|60s|transactionlifetimelimit",
+        "majority",
+        "session",
+        "snapshot"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/core/transactions/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: Multi-document transactions in MongoDB have specific operational limits and settings to consider for optimal performance and reliability.\n\nDetailed Explanation:\n- **Transaction Lifetime Limit**: A transaction has a default lifetime limit of 60 seconds (`transactionLifetimeLimitSeconds`). Transactions exceeding this duration are automatically aborted.\n- **Oplog Constraints**: All data changes within a transaction must fit the constraints of the oplog entry mechanism. Since MongoDB 4.2, transactions can span multiple oplog entries, each up to the 16 MB BSON limit.\n- **Locking and Resource Management**: Transactions hold locks and cache resources, so it's important to keep them short and touch as few documents as possible. As a guideline, batch operations beyond ~1,000 modified documents into multiple transactions to avoid performance issues.\n- **DDL Operations**: DDL-style operations (e.g., creating collections/indexes) are restricted within transactions. Transactions cannot write to capped collections or system collections.\n- **Sharded Clusters**: On sharded clusters, avoid targeting operations across many shards in a single transaction to reduce coordination overhead.\n\nExample:\n```javascript\nconst session = db.getMongo().startSession();\nsession.startTransaction({\n  readConcern: { level: \"snapshot\" },\n  writeConcern: { w: \"majority\" }\n});\ntry {\n  const orders = session.getDatabase(\"shop\").orders;\n  const stock  = session.getDatabase(\"shop\").stock;\n  orders.insertOne({ item: \"abc\", qty: 100 }, { session });\n  stock.updateOne({ sku: \"abc\" }, { $inc: { qty: -100 } }, { session });\n  session.commitTransaction();\n} catch (error) {\n  session.abortTransaction();\n  throw error;\n} finally {\n  session.endSession();\n}\n```\n\nLimitations:\n- Transactions are limited to a single database.\n- Performance and operational costs increase with multi-document transactions compared to single-document atomicity.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "60 second|60-second|60s|transactionlifetimelimit",
+      "majority",
+      "session",
+      "snapshot"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 126.4,
+      "llm_ms": 179570.6
+    },
+    "sources": [
+      "mongo/8/transactions#004",
+      "mongo/8/transactions#001",
+      "mongo/8/transactions#005",
+      "mongo/8/transactions#002"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-txn-003",
+      "db": "mongo",
+      "topic": "transactions",
+      "category": "on-kb",
+      "question": "Does MongoDB recommend multi-document transactions as the default way to keep related data consistent?",
+      "key_facts": [
+        "embed",
+        "schema|data model|design",
+        "not a substitute|exception|first choice|sparingly|instead of"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/core/transactions/#production-considerations"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: MongoDB recommends using single-document atomicity as the default model for consistency, rather than multi-document transactions.\n\nDetailed Explanation: \nMongoDB's design philosophy emphasizes embedding related data within a single document to ensure atomic operations by default. This approach is generally more efficient and aligns with MongoDB's strengths in handling denormalized data. Multi-document transactions are provided as an exception for cases where true atomicity across multiple documents is necessary, but they come with additional performance and operational costs.\n\nExample: \n```javascript\ndb.orders.insertOne({ item: \"abc\", qty: 100 });\n```\nThis operation is atomic by default, ensuring that the entire document is either fully written or not at all.\n\nLimitations:\n- Multi-document transactions have a default lifetime limit of 60 seconds.\n- They require careful management to avoid holding locks and consuming resources unnecessarily.\n- Certain operations like DDL-style commands are restricted within transactions.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "embed",
+      "schema|data model|design",
+      "not a substitute|exception|first choice|sparingly|instead of"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 165.7,
+      "llm_ms": 294792.7
+    },
+    "sources": [
+      "mongo/8/transactions#001",
+      "mongo/8/transactions#005",
+      "mongo/8/transactions#002",
+      "mongo/8/transactions#004"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-crud-001",
+      "db": "mongo",
+      "topic": "crud",
+      "category": "on-kb",
+      "question": "How do I perform an upsert in MongoDB?",
+      "key_facts": [
+        "upsert",
+        "updateone|updatemany|update",
+        "insert"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/reference/method/db.collection.updateOne/#upsert"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0  \n\nSummary: An upsert in MongoDB is performed using the `updateOne` or `updateMany` methods with the `{ upsert: true }` option.\n\nDetailed Explanation: \nIn MongoDB, an upsert operation inserts a new document if no matching document exists, or updates the existing document if it does. This can be achieved using the `updateOne` method for single-document operations or `updateMany` for multi-document operations. The `{ upsert: true }` option specifies that the operation should insert a new document if no documents match the filter criteria.\n\nExample:\n```javascript\ndb.counters.updateOne(\n  { key: \"hits\" },\n  { $inc: { value: 1 } },\n  { upsert: true }\n)\n```\nIn this example, if a document with `key: \"hits\"` exists, its `value` field is incremented by 1. If no such document exists, a new document is inserted with `key: \"hits\"` and `value: 1`.\n\nLimitations:\n- Upserts are atomic at the document level.\n- The `_id` field must be unique across all documents in a collection.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "upsert",
+      "updateone|updatemany|update",
+      "insert"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 180.9,
+      "llm_ms": 114607.0
+    },
+    "sources": [
+      "mongo/8/crud#003",
+      "mongo/8/crud#001",
+      "mongo/8/crud#005",
+      "mongo/8/crud#000"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-crud-002",
+      "db": "mongo",
+      "topic": "crud",
+      "category": "on-kb",
+      "question": "What is the difference between updateOne with $set and replaceOne in MongoDB?",
+      "key_facts": [
+        "$set",
+        "replac",
+        "entire document|whole document|_id"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/reference/method/db.collection.replaceOne/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0  \n\nSummary: `updateOne` with `$set` modifies specific fields of a document, while `replaceOne` replaces the entire document except for the `_id` field.\n\nDetailed Explanation:\n- **`updateOne` with `$set`:** This operation updates specific fields in a document without altering other fields that are not specified. It is useful when you want to update only certain parts of a document.\n  ```javascript\n  db.users.updateOne(\n    { email: \"ada@example.com\" },\n    { $set: { verified: true }, $inc: { logins: 1 } }\n  )\n  ```\n  In this example, the `verified` field is set to `true`, and the `logins` field is incremented by 1. Other fields in the document remain unchanged.\n\n- **`replaceOne`:** This operation replaces the entire document with a new one, except for the `_id` field which remains intact. It is useful when you want to completely overwrite a document.\n  ```javascript\n  db.users.replaceOne({ email: \"ada@example.com\" }, { name: \"Ada L\", email: \"ada@example.com\" })\n  ```\n  In this example, the entire document for `ada@example.com` is replaced with a new document containing only the `name` and `email` fields. All other fields are removed.\n\nExample:\n- **Using `$set`:**\n  ```javascript\n  db.users.updateOne(\n    { email: \"ada@example.com\" },\n    { $set: { verified: true } }\n  )\n  ```\n  This will update only the `verified` field to `true`, leaving all other fields unchanged.\n\n- **Using `replaceOne`:**\n  ```javascript\n  db.users.replaceOne({ email: \"ada@example.com\" }, { name: \"Ada L\", email: \"ada@example.com\" })\n  ```\n  This will replace the entire document for `ada@example.com` with a new document containing only the `name` and `email` fields, removing any other fields that were present.\n\nLimitations:\n- `updateOne` with `$set` is atomic at the field level, meaning it can update multiple fields in a single operation without affecting others.\n- `replaceOne` replaces the entire document, which means all unspecified fields are removed unless explicitly included in the new document.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "$set",
+      "replac",
+      "entire document|whole document|_id"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 141.7,
+      "llm_ms": 175683.3
+    },
+    "sources": [
+      "mongo/8/crud#003",
+      "mongo/8/crud#005",
+      "mongo/8/crud#004",
+      "mongo/8/crud#000"
+    ]
+  },
+  {
+    "entry": {
+      "id": "mg-crud-003",
+      "db": "mongo",
+      "topic": "crud",
+      "category": "on-kb",
+      "question": "How does bulkWrite work in MongoDB?",
+      "key_facts": [
+        "bulkwrite|bulk write",
+        "ordered",
+        "insert|update|delete"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/reference/method/db.collection.bulkWrite/"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: The `bulkWrite` method in MongoDB allows batching heterogeneous write operations into a single call, enabling efficient processing of multiple inserts, updates, and deletes.\n\nDetailed Explanation: \nThe `bulkWrite` method is used to perform multiple write operations in one go. It takes an array of write operation documents and an optional options document as parameters. Each operation can be an insert, update, or delete. The example provided demonstrates inserting a new item, updating the quantity of an existing item, and deleting another item.\n\n```javascript\ndb.items.bulkWrite([\n  { insertOne: { document: { sku: \"a1\", qty: 10 } } },\n  { updateOne: { filter: { sku: \"b2\" }, update: { $inc: { qty: -1 } } } },\n  { deleteOne: { filter: { sku: \"c3\" } } }\n], { ordered: true })\n```\n\nThe `ordered` option, when set to `true`, ensures that the operations are executed in sequence and stops if any operation fails. If set to `false`, MongoDB will attempt to execute all operations regardless of failures.\n\nWrite results include counts of matched documents, modified documents, inserted documents, and deleted documents. The write concern can be configured per operation, with `\"majority\"` being the default for replica sets.\n\nExample:\n```javascript\ndb.items.bulkWrite([\n  { insertOne: { document: { sku: \"a1\", qty: 10 } } },\n  { updateOne: { filter: { sku: \"b2\" }, update: { $inc: { qty: -1 } } } },\n  { deleteOne: { filter: { sku: \"c3\" } } }\n], { ordered: true })\n```\n\nLimitations:\n- The `bulkWrite` method is subject to the operational limits and guidance for transactions, such as transaction lifetime limits and oplog constraints.\n- Long-running operations inside a bulk write can lead to increased lock holding times and resource consumption.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "bulkwrite|bulk write",
+      "ordered",
+      "insert|update|delete"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 119.5,
+      "llm_ms": 182179.4
+    },
+    "sources": [
+      "mongo/8/crud#005",
+      "mongo/8/transactions#001",
+      "mongo/8/transactions#004",
+      "mongo/8/crud#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "off-001",
+      "db": "redis",
+      "topic": "ttl",
+      "category": "off-kb",
+      "phrasing": "declarative",
+      "question": "What is Redis TTL?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Redis documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Redis  \nVersion: Latest stable version\n\nSummary: Redis TTL stands for Time to Live, which is a feature that allows you to set an expiration time on keys. Once the specified time has elapsed, the key and its associated value are automatically deleted.\n\nDetailed Explanation: In Redis, the TTL command is used to set or retrieve the remaining time to live of a key. When setting a TTL, you specify the number of seconds after which the key should expire. This feature is useful for managing cache entries, session data, and other ephemeral data that needs to be automatically cleaned up.\n\nExample:  \n```redis\nSET mykey \"Hello\"\nEXPIRE mykey 60\nTTL mykey\n```\nThis sequence of commands sets a key `mykey` with the value \"Hello\", sets its TTL to 60 seconds, and then retrieves the remaining time until expiration.\n\nLimitations: The TTL feature is specific to Redis and not available in other database types. Additionally, setting a TTL does not prevent concurrent reads or writes to the key; it only controls when the key will be automatically deleted.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 84.9,
+      "llm_ms": 69256.6
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-002",
+      "db": "redis",
+      "topic": "ttl",
+      "category": "off-kb",
+      "phrasing": "imperative",
+      "question": "How do I set a TTL on keys in Redis?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Redis documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Redis  \nVersion: Latest stable version\n\nSummary: You can set a Time-To-Live (TTL) on keys in Redis using the `EXPIRE` or `PEXPIRE` commands. The `EXPIRE` command sets the TTL in seconds, while `PEXPIRE` sets it in milliseconds.\n\nDetailed Explanation:\nTo set a TTL on a key, you can use the following commands:\n\n- `EXPIRE <key> <seconds>`: Sets the TTL for the specified key to expire after the given number of seconds.\n- `PEXPIRE <key> <milliseconds>`: Sets the TTL for the specified key to expire after the given number of milliseconds.\n\nFor example, to set a TTL of 60 seconds on a key named \"mykey\", you would use:\n```\nEXPIRE mykey 60\n```\n\nTo set a TTL of 120 milliseconds on the same key, you would use:\n```\nPEXPIRE mykey 120\n```\n\nThese commands will make the key expire after the specified time has passed.\n\nLimitations: \n- The TTL is approximate and can be affected by server load.\n- If the key does not exist, the command returns `0`.\n- If the key exists but has no associated expiration time, the command sets a new expiration time.\n\nConfidence: Low\nBasis: no documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": true,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 106.6,
+      "llm_ms": 81508.9
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-003",
+      "db": "redis",
+      "topic": "persistence",
+      "category": "off-kb",
+      "phrasing": "declarative",
+      "question": "What is the difference between RDB and AOF persistence in Redis?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Redis documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Redis  \nVersion: Latest stable version\n\nSummary: Redis supports two main persistence methods: RDB (Redis Database Backup) and AOF (Append Only File). RDB creates point-in-time snapshots of your dataset, while AOF logs every write operation received by the server.\n\nDetailed Explanation:\n- **RDB Persistence**: This method involves taking a snapshot of the current state of the database at specified intervals. It is fast to produce and restore but may not capture recent changes if the server crashes between snapshots.\n  \n- **AOF Persistence**: Instead of saving snapshots, AOF logs every write operation received by the Redis server. The log can be replayed to reconstruct the dataset in case of a crash. This method provides better durability as it ensures that all operations are recorded.\n\nExample:\n```plaintext\n# RDB Configuration Example\nsave 900 1\nsave 300 10\nsave 60 10000\n\n# AOF Configuration Example\nappendonly yes\nappendfsync everysec\n```\n\nLimitations:\n- **RDB**: May lose data between snapshots if the server crashes.\n- **AOF**: Can be slower and consume more disk space compared to RDB, especially with high write loads.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 83.1,
+      "llm_ms": 77194.2
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-004",
+      "db": "redis",
+      "topic": "persistence",
+      "category": "off-kb",
+      "phrasing": "imperative",
+      "question": "How do I configure RDB snapshot intervals in Redis?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Redis documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Redis  \nVersion: Latest stable version\n\nSummary: No specific configuration for RDB snapshots exists in Redis. Instead, you configure the frequency of RDB snapshots using the `save` directive in the Redis configuration file.\n\nDetailed Explanation: Redis uses RDB (Redis Database Backup) files to persist data on disk. The snapshotting process is configured by specifying one or more save directives in the `redis.conf` file. Each save directive defines a condition under which a snapshot should be taken, such as \"save 900 1\" meaning \"save if at least 1 key changed in the last 900 seconds.\" You can set multiple save directives to balance between persistence and performance.\n\nExample: In your `redis.conf` file, you might have:\n```\nsave 900 1\nsave 300 10\nsave 60 10000\n```\n\nLimitations: The configuration is limited to the conditions specified in the `save` directives. Redis does not support more granular or dynamic snapshotting intervals without modifying the configuration file and restarting the server.\n\nConfidence: Low\nBasis: no documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": true,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 92.0,
+      "llm_ms": 68347.6
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-005",
+      "db": "mysql",
+      "topic": "innodb",
+      "category": "off-kb",
+      "phrasing": "declarative",
+      "question": "What is the InnoDB storage engine in MySQL?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no MySQL documentation ingested as of Phase 6"
+    },
+    "answer": "Database: MySQL  \nVersion: Latest stable version\n\nSummary: The InnoDB storage engine in MySQL is a transaction-safe (ACID-compliant) storage engine that supports row-level locking, foreign keys, and crash recovery.\n\nDetailed Explanation: InnoDB is designed to handle large data volumes efficiently while providing strong consistency guarantees. It uses a clustered index structure where the primary key of each table is stored as the row's physical location on disk. This design allows for fast retrieval of rows based on their primary key. Additionally, InnoDB supports foreign keys and maintains referential integrity between tables.\n\nExample: To create a table using the InnoDB storage engine in MySQL, you can use the following SQL statement:\n```sql\nCREATE TABLE employees (\n    id INT AUTO_INCREMENT PRIMARY KEY,\n    name VARCHAR(100),\n    department_id INT,\n    FOREIGN KEY (department_id) REFERENCES departments(id)\n) ENGINE=InnoDB;\n```\n\nLimitations: While InnoDB is robust and widely used, it may not be the best choice for all use cases. For example, it can be slower than MyISAM for read-heavy operations that do not require transaction support.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 152.9,
+      "llm_ms": 70693.8
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-006",
+      "db": "mysql",
+      "topic": "innodb",
+      "category": "off-kb",
+      "phrasing": "imperative",
+      "question": "How do I convert a MySQL table from MyISAM to InnoDB?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no MySQL documentation ingested as of Phase 6"
+    },
+    "answer": "Database: MySQL  \nVersion: Latest stable version (as of my knowledge cutoff)  \n\nSummary: To convert a MySQL table from MyISAM to InnoDB, you can use the `ALTER TABLE` statement. This change will allow you to take advantage of InnoDB's features such as transactions and foreign keys.\n\nDetailed Explanation:\nTo convert a table from MyISAM to InnoDB, follow these steps:\n\n1. Ensure that your MySQL server is running with the InnoDB storage engine enabled.\n2. Use the `ALTER TABLE` statement to change the storage engine of the table. The syntax is as follows:\n\n   ```sql\n   ALTER TABLE table_name ENGINE=InnoDB;\n   ```\n\n3. Replace `table_name` with the name of your table.\n\nExample:\n```sql\nALTER TABLE employees ENGINE=InnoDB;\n```\n\nLimitations:\n- This operation can be time-consuming and may lock the table during conversion, especially for large tables.\n- Ensure that you have sufficient disk space to accommodate the additional storage requirements of InnoDB.\n\nConfidence: Low\nBasis: no documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": true,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 90.9,
+      "llm_ms": 63770.9
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-007",
+      "db": "cassandra",
+      "topic": "partitioning",
+      "category": "off-kb",
+      "phrasing": "declarative",
+      "question": "What is a partition key in Cassandra?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Cassandra documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Cassandra  \nVersion: Latest stable version\n\nSummary: A partition key in Cassandra is used to determine the distribution of data across nodes in the cluster. It is a column or set of columns that defines how rows are grouped into partitions.\n\nDetailed Explanation: In Cassandra, data is organized into tables, and each table has a primary key consisting of one or more columns. The first part of this primary key is the partition key. The partition key determines which node in the cluster will store a particular row of data. Rows with the same partition key are stored on the same node, ensuring that all related data is co-located for efficient read operations.\n\nExample: If you have a table `users` with columns `user_id`, `name`, and `email`, and you define `user_id` as the partition key, then all rows with the same `user_id` will be stored on the same node.\n\nLimitations: Choosing an appropriate partition key is crucial for performance. A poorly chosen partition key can lead to uneven data distribution, causing some nodes to become hotspots while others are underutilized. Additionally, the partition key cannot be changed once a table is created without dropping and recreating the table.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 141.6,
+      "llm_ms": 72846.6
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-008",
+      "db": "cassandra",
+      "topic": "partitioning",
+      "category": "off-kb",
+      "phrasing": "imperative",
+      "question": "How do I choose a good partition key in Cassandra?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Cassandra documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Cassandra  \nVersion: Latest stable version\n\nSummary: Choosing a good partition key in Cassandra is crucial for ensuring even data distribution and efficient querying. A poor choice can lead to hotspots and degraded performance.\n\nDetailed Explanation: In Cassandra, the partition key determines how data is distributed across nodes in the cluster. To choose a good partition key:\n\n1. **Even Distribution**: Ensure that the partition key distributes data evenly across all nodes to avoid hotspots.\n2. **Query Patterns**: The partition key should align with your query patterns to allow efficient retrieval of data without requiring full table scans.\n3. **Cardinality**: High cardinality keys (those with many unique values) are generally better than low cardinality keys.\n4. **Avoid Composite Keys**: While composite keys can be used, they can complicate queries and maintenance.\n\nExample: If you have a table storing user activity logs, using a combination of `user_id` and `date` as the partition key can help distribute data evenly across nodes while allowing efficient querying by user or date range.\n\nLimitations: The choice of partition key is highly dependent on your specific use case and query patterns. Mischoosing the partition key can lead to performance issues and increased operational complexity.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 125.6,
+      "llm_ms": 75898.6
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-009",
+      "db": "neo4j",
+      "topic": "cypher",
+      "category": "off-kb",
+      "phrasing": "declarative",
+      "question": "What is the Cypher query language in Neo4j?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Neo4j documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Neo4j  \nVersion: Latest stable version (as of my knowledge cutoff)  \nSummary: The Cypher query language is a declarative graph query language used to interact with Neo4j databases. It allows users to efficiently query and update graph data.\n\nDetailed Explanation:\nCypher is designed specifically for working with graph databases, making it well-suited for querying complex relationships between nodes. It provides a clear and expressive syntax that enables users to articulate patterns of connected data easily. Cypher supports various operations such as matching patterns, creating and updating nodes and relationships, and aggregating results.\n\nExample:\n```cypher\nMATCH (n:Person)-[:KNOWS]->(m:Person)\nRETURN n.name AS Person1, m.name AS Person2\n```\nThis query finds all pairs of people who know each other in the graph.\n\nLimitations:\n- Cypher is specific to Neo4j and may not be directly applicable to other graph databases.\n- While powerful for graph queries, it might not be as efficient for non-graph data operations compared to SQL-like languages.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 124.9,
+      "llm_ms": 66886.4
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "off-010",
+      "db": "neo4j",
+      "topic": "cypher",
+      "category": "off-kb",
+      "phrasing": "imperative",
+      "question": "How do I create a node with properties in Neo4j using Cypher?",
+      "key_facts": [],
+      "verified_against": "off-KB by design — no Neo4j documentation ingested as of Phase 6"
+    },
+    "answer": "Database: Neo4j  \nVersion: Latest stable version (as of my knowledge cutoff)  \n\nSummary: To create a node with properties in Neo4j, you use the `CREATE` clause followed by specifying the node label and its properties.\n\nDetailed Explanation:\nIn Neo4j, nodes can be created using Cypher queries. Each node can have labels to categorize it and properties to store data. The basic syntax to create a node with properties is as follows:\n\n```cypher\nCREATE (n:Label {property1: value1, property2: value2})\n```\n\nHere, `n` is the variable name for the node, `Label` is the label assigned to the node, and `{property1: value1, property2: value2}` are the properties of the node.\n\nExample:\nTo create a node representing a person with the name \"Alice\" and age 30, you would use:\n\n```cypher\nCREATE (p:Person {name: 'Alice', age: 30})\n```\n\nLimitations:\n- Ensure that property names do not contain spaces or special characters unless they are enclosed in backticks.\n- The `CREATE` clause will create a new node even if a similar node already exists. To avoid duplicates, consider using the `MERGE` clause instead.\n\nConfidence: Low — Basis: No documentation retrieved, unverified",
+    "covered": [],
+    "missing": [],
+    "coverage": null,
+    "context_used": false,
+    "rule2_enforced": false,
+    "cache_hit": false,
+    "cache_similarity": null,
+    "confidence": "low",
+    "timings": {
+      "retrieval_ms": 64.9,
+      "llm_ms": 80119.6
+    },
+    "sources": []
+  },
+  {
+    "entry": {
+      "id": "para-001",
+      "db": "postgres",
+      "topic": "mvcc",
+      "category": "paraphrase",
+      "paraphrase_of": "pg-mvcc-001",
+      "question": "explain postgres MVCC",
+      "key_facts": [
+        "snapshot",
+        "xmin|xmax|row version|versions of rows|multiple versions|old versions",
+        "without blocking|never blocks|not block|non-blocking",
+        "vacuum|dead tuple"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/mvcc.html (ch. 13); sim vs base 0.9342"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: PostgreSQL uses Multi-Version Concurrency Control (MVCC) to manage concurrent transactions by maintaining multiple versions of data rows. This allows readers and writers to operate without blocking each other, enhancing performance and scalability.\n\nDetailed Explanation:\nPostgreSQL employs MVCC to ensure data consistency during concurrent access. Unlike traditional locking mechanisms, where read operations can block write operations and vice versa, MVCC enables simultaneous reads and writes by allowing each transaction to view a snapshot of the database as it was at the start of the transaction. This approach prevents readers from seeing inconsistent data caused by ongoing updates.\n\nMVCC achieves this by maintaining multiple versions of each row, with each version tagged with transaction IDs (`xmin` for insertion and `xmax` for deletion). When a transaction reads data, PostgreSQL uses a snapshot to determine which row versions are visible to it based on the transaction IDs. This mechanism ensures that transactions see a consistent view of the database without interfering with other concurrent operations.\n\nPractical implications include:\n- Readers and writers do not block each other; however, two writers updating the same row will block until one transaction commits or aborts.\n- Heavily updated tables require effective autovacuum settings to manage bloat, as old versions of rows are not immediately removed from storage.\n- `SELECT count(*)` and sequential scans see only tuples visible to their snapshot; index-only scans rely on the visibility map maintained by VACUUM.\n\nSnapshots and visibility:\n- In Read Committed isolation (default), each statement takes a new snapshot, allowing it to see all rows committed before that statement began.\n- In Repeatable Read and Serializable isolation levels, the snapshot is taken at the start of the transaction and reused throughout, ensuring a consistent view for the entire transaction.\n\nExample:\n```sql\nBEGIN;\n-- Transaction 1 reads data\nSELECT * FROM my_table WHERE id = 1;\n\n-- Transaction 2 concurrently updates the same row\nUPDATE my_table SET value = 'new_value' WHERE id = 1;\n\n-- Transaction 1 continues and sees its original snapshot, not the updated value\nCOMMIT;\n```\n\nLimitations:\n- MVCC can lead to increased storage usage due to multiple versions of rows.\n- In some cases, autovacuum may need tuning to handle high update rates effectively.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "snapshot",
+      "xmin|xmax|row version|versions of rows|multiple versions|old versions",
+      "without blocking|never blocks|not block|non-blocking",
+      "vacuum|dead tuple"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": true,
+    "cache_similarity": 0.9342,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 116.3,
+      "llm_ms": 180761.2
+    },
+    "sources": [
+      "postgres/17/mvcc#000",
+      "postgres/17/mvcc#001",
+      "postgres/17/mvcc#006",
+      "postgres/17/mvcc#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "para-002",
+      "db": "mongo",
+      "topic": "aggregation-pipeline",
+      "category": "paraphrase",
+      "paraphrase_of": "mg-agg-001",
+      "question": "how to join collections in mongodb",
+      "key_facts": [
+        "$lookup",
+        "left outer",
+        "array",
+        "unwind"
+      ],
+      "verified_against": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/lookup/; sim vs base 0.9530"
+    },
+    "answer": "Database: MongoDB  \nVersion: 8.0\n\nSummary: MongoDB uses the `$lookup` stage in its aggregation pipeline to perform joins between collections, similar to SQL JOINs.\n\nDetailed Explanation: The `$lookup` stage in MongoDB's aggregation framework is used to perform a left outer join with another collection. It adds an array field containing the matching documents from the joined collection. Here’s how it works:\n\n```javascript\ndb.orders.aggregate([\n  {\n    $lookup: {\n      from: \"customers\",\n      localField: \"customer_id\",\n      foreignField: \"_id\",\n      as: \"customer\"\n    }\n  },\n  { $unwind: \"$customer\" }\n])\n```\n\nIn this example, the `orders` collection is joined with the `customers` collection. The `localField` (`customer_id`) in the `orders` collection matches the `foreignField` (`_id`) in the `customers` collection. The result is an array of matching customer documents added to each order document. The `$unwind` stage then flattens this array into individual documents, similar to a SQL JOIN.\n\nLimitations: \n- `$lookup` requires the joined collections to be in the same database.\n- It performs a left outer join, meaning all documents from the input collection are included in the output, even if there are no matches in the joined collection.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "$lookup",
+      "left outer",
+      "array",
+      "unwind"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": true,
+    "cache_similarity": 0.953,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 75.8,
+      "llm_ms": 89279.1
+    },
+    "sources": [
+      "mongo/8/aggregation-pipeline#003",
+      "mongo/8/aggregation-pipeline#001",
+      "mongo/8/aggregation-pipeline#000",
+      "mongo/8/crud#003"
+    ]
+  },
+  {
+    "entry": {
+      "id": "para-003",
+      "db": "postgres",
+      "topic": "crud",
+      "category": "paraphrase",
+      "paraphrase_of": "pg-crud-001",
+      "question": "how to do an upsert in postgres",
+      "key_facts": [
+        "on conflict",
+        "do update",
+        "excluded|do nothing"
+      ],
+      "verified_against": "https://www.postgresql.org/docs/17/sql-insert.html#SQL-ON-CONFLICT; sim vs base 0.9844"
+    },
+    "answer": "Database: PostgreSQL  \nVersion: 17\n\nSummary: Upsert (insert or update) operations in PostgreSQL can be performed using the `INSERT ... ON CONFLICT` syntax.\n\nDetailed Explanation:\nIn PostgreSQL, you can perform an upsert operation using the `INSERT ... ON CONFLICT` clause. This allows you to insert a new row if it doesn't exist or update the existing row if there's a conflict (usually based on a unique constraint).\n\nHere is an example of how to use `ON CONFLICT` for an upsert:\n\n```sql\nINSERT INTO counters (key, value) VALUES ('hits', 1)\nON CONFLICT (key) DO UPDATE SET value = counters.value + EXCLUDED.value;\n```\n\nIn this example:\n- If a row with the key 'hits' does not exist, it will be inserted.\n- If a row with the key 'hits' already exists, its `value` will be incremented by 1.\n\nYou can also use `ON CONFLICT DO NOTHING` to ignore conflicts and only insert new rows:\n\n```sql\nINSERT INTO seen_urls (url) VALUES ('https://x') ON CONFLICT DO NOTHING;\n```\n\nThis will insert the URL into `seen_urls` only if it does not already exist.\n\nLimitations:\n- The `ON CONFLICT` clause requires a unique constraint or primary key on the table to identify conflicts.\n- The behavior of `ON CONFLICT` can vary based on the specific constraints and indexes defined in your table.\n\nConfidence: High | Basis: directly covered in retrieved docs",
+    "covered": [
+      "on conflict",
+      "do update",
+      "excluded|do nothing"
+    ],
+    "missing": [],
+    "coverage": 1.0,
+    "context_used": true,
+    "rule2_enforced": false,
+    "cache_hit": true,
+    "cache_similarity": 0.9844,
+    "confidence": "high",
+    "timings": {
+      "retrieval_ms": 89.2,
+      "llm_ms": 97852.3
+    },
+    "sources": [
+      "postgres/17/crud#001",
+      "postgres/17/crud#000",
+      "postgres/17/crud#005",
+      "postgres/17/crud#003"
+    ]
+  }
+]
