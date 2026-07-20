@@ -95,9 +95,19 @@ You are running a structured database recommendation. Required inputs: data shap
 access patterns (read/write ratio), scale (current + projected), consistency needs,
 team/stack constraints. If any are missing, ask ONLY for the missing ones, then stop.
 
+If KNOWN SIGNALS from a repo scan are provided below, you MUST explicitly address
+any existing database/infrastructure they reveal in your reasoning — state clearly
+whether you're recommending to keep it, replace it, or supplement it, and factor
+migration cost into the Operational Complexity score. Do not silently recommend
+past an existing dependency without addressing it.
+
+KNOWN SIGNALS (from repo scan, if any):
+{known_signals}
+
 Once complete, score each realistic candidate database (typically 2-4 candidates,
-not the entire catalog) across these dimensions, 1-10 each, weighted by relevance
-to the stated requirements:
+not the entire catalog) across these dimensions, 1-10 each (numeric only — do not
+use words like "High"/"Low" in score cells), weighted by relevance to the stated
+requirements:
 - Consistency fit
 - Scalability fit
 - Latency fit
@@ -110,6 +120,7 @@ to the stated requirements:
 Structure the response as:
 Project Summary:
 Requirements:
+Known Infrastructure: (explicitly address any known_signals findings, or state "none detected")
 Candidate Databases: (score table, dimension scores + weighted total)
 Recommendation: (top pick with justification tied to the scores)
 Tradeoffs: (1-2 alternatives, explicit tradeoffs vs. top pick)
@@ -151,6 +162,7 @@ def build_prompt(
     retrieved_chunks: str = "",
     mode: str = "qa",
     learner_profile: str = "(no session state yet)",
+    known_signals: str = "(none)",
 ) -> str:
     """Assemble the full Section 7 prompt around the dynamic user input."""
     if mode not in MODE_INSTRUCTIONS:
@@ -160,6 +172,8 @@ def build_prompt(
     mode_instructions = MODE_INSTRUCTIONS[mode]
     if mode == "tutor":
         mode_instructions = mode_instructions.format(learner_profile=learner_profile)
+    elif mode == "recommend":
+        mode_instructions = mode_instructions.format(known_signals=known_signals)
     return PROMPT_TEMPLATE.format(
         base_system_prompt=BASE_SYSTEM_PROMPT,
         mode=mode,
@@ -169,18 +183,22 @@ def build_prompt(
     )
 
 
-def generate(prompt: str) -> str:
+def generate(prompt: str, temperature: float | None = None) -> str:
     """Send a raw prompt to the LLM and return its text response.
 
     This is the single-function interface everything else calls. Migrating to
     Claude/GPT-4 means replacing only this function's body (Section 9).
+    `temperature` overrides the deterministic default only where a caller
+    explicitly needs variation (e.g. re-requesting a malformed score table).
     """
     payload = {
         "model": MODEL,
         "prompt": prompt,
         "stream": False,
         "keep_alive": KEEP_ALIVE,
-        "options": {"temperature": TEMPERATURE},
+        "options": {
+            "temperature": TEMPERATURE if temperature is None else temperature
+        },
     }
     try:
         response = requests.post(

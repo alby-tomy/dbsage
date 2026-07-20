@@ -1,19 +1,24 @@
-"""DBSage CLI (Typer) — Phases 4 and 7.
+"""DBSage CLI (Typer) — Phases 4, 7, and 8.
 
 Usage:
   dbsage ask "<question>"
   dbsage recommend [--repo <path>] [--data-shape ... --access ... --scale ...
                     --consistency ... --stack ...]
-tutor and sandbox commands arrive in later phases (PROJECT.md Section 10).
+  dbsage tutor --db postgres --level beginner
+  dbsage tutor --session <id> [--advance] [--message "..."] [--level ...]
+The sandbox command arrives in Phase 9 (PROJECT.md Section 10).
 Talks to the FastAPI backend; start it from the repo root with:
 python -m uvicorn backend.main:app --port 8000
 """
 
 import os
 import sys
+from pathlib import Path
 
 import requests
 import typer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # for backend.*
 
 API_URL = os.environ.get("DBSAGE_API_URL", "http://localhost:8000")
 REQUEST_TIMEOUT_SECONDS = 600  # CPU-only inference can take minutes
@@ -162,6 +167,20 @@ def recommend(
             bold=True,
         )
         typer.echo()
+    enforcement = data.get("score_enforcement") or {}
+    if enforcement.get("overridden"):
+        typer.secho(
+            "[score totals recomputed in code — model arithmetic corrected]",
+            fg=typer.colors.YELLOW,
+        )
+        typer.echo()
+    elif enforcement.get("status") == "non_numeric":
+        typer.secho(
+            "[warning: score table contains non-numeric cells the backend "
+            "could not verify]",
+            fg=typer.colors.YELLOW,
+        )
+        typer.echo()
     typer.echo(data["answer"])
     if data.get("sources"):
         typer.echo()
@@ -176,6 +195,122 @@ def recommend(
                 f"  {source['source']} :: {source['heading']} ({note})",
                 fg=typer.colors.CYAN,
             )
+
+
+@app.command()
+def tutor(
+    db: str = typer.Option(None, "--db", help="postgres | mongo (start a new session)"),
+    level: str = typer.Option(None, "--level", help="Skill level (e.g. beginner, intermediate, advanced)"),
+    session: str = typer.Option(None, "--session", help="Continue an existing session by id"),
+    message: str = typer.Option(None, "--message", help="Your reply/question for this turn"),
+    advance: bool = typer.Option(False, "--advance", help="Mark current topic done and move on"),
+) -> None:
+    """Adaptive tutoring with per-learner progress tracking."""
+    payload = {
+        "session_id": session,
+        "db": db,
+        "skill_level": level,
+        "message": message,
+        "advance": advance,
+    }
+    data = _post("/tutor/session", payload)
+    info = data["session"]
+    position = (
+        f"topic {info['topic_index'] + 1}/{info['curriculum_length']}: "
+        f"{info['current_topic']}"
+        if info["current_topic"]
+        else "curriculum complete"
+    )
+    typer.secho(
+        f"Session {info['session_id']} — {info['db']} ({info['skill_level']}) — {position}",
+        fg=typer.colors.CYAN,
+        bold=True,
+    )
+    if info["topics_completed"]:
+        typer.secho(
+            "Completed: " + ", ".join(info["topics_completed"]), fg=typer.colors.CYAN
+        )
+    typer.echo()
+    if data["status"] == "ok" and not data["context_used"]:
+        typer.secho(
+            "[unverified — no matching documentation found]",
+            fg=typer.colors.YELLOW,
+            bold=True,
+        )
+        typer.echo()
+    typer.echo(data["answer"])
+    if data.get("sources"):
+        typer.echo()
+        typer.secho("Sources:", fg=typer.colors.CYAN, bold=True)
+        for source in data["sources"]:
+            typer.secho(
+                f"  {source['source']} :: {source['heading']} "
+                f"(distance {source['distance']})",
+                fg=typer.colors.CYAN,
+            )
+
+
+@app.command()
+def practice(
+    db: str = typer.Argument(..., help="postgres | mongo"),
+    query: str = typer.Option(None, "--query", help="Query to run (default: a demo query over the seeded data)"),
+    no_explain: bool = typer.Option(False, "--no-explain", help="Skip the LLM commentary on the result"),
+) -> None:
+    """Run a query against a disposable sandboxed database container."""
+    from backend.sandbox.docker_manager import SandboxError, run_practice_session
+
+    typer.secho(f"Spinning up a disposable {db} sandbox...", fg=typer.colors.CYAN)
+    try:
+        session = run_practice_session(db, query)
+    except (SandboxError, ValueError) as exc:
+        typer.secho(f"Sandbox error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
+    if session["swept_leaks"]:
+        typer.secho(
+            f"(cleaned up {len(session['swept_leaks'])} leaked container(s) "
+            "from a previous interrupted run)",
+            fg=typer.colors.YELLOW,
+        )
+    typer.secho(
+        f"Container {session['container']} ({session['image']}) — seeded, "
+        "queried, torn down.",
+        fg=typer.colors.CYAN,
+    )
+    typer.echo()
+    typer.secho("Query:", bold=True)
+    typer.echo(f"  {session['query']}")
+    typer.secho("Result:", bold=True)
+    typer.echo(session["result"] or "(no output)")
+    if session["error"]:
+        typer.secho(f"stderr: {session['error']}", fg=typer.colors.RED)
+
+    if no_explain or session["exit_code"] != 0:
+        return
+    typer.echo()
+    typer.secho("Explanation (via /ask):", fg=typer.colors.CYAN, bold=True)
+    question = (
+        f"I ran this query against a fresh {db} sandbox seeded with a small "
+        f"'products' table/collection (Bread 1.99, Milk 2.99, Cheese 9.99):\n"
+        f"{session['query']}\n"
+        f"It returned:\n{session['result']}\n"
+        f"Explain what the query did and why this output was returned."
+    )
+    try:
+        data = _post("/ask", {"question": question})
+    except typer.Exit:
+        typer.secho(
+            "(backend not reachable — sandbox ran fine, skipping explanation)",
+            fg=typer.colors.YELLOW,
+        )
+        return
+    if not data["context_used"]:
+        typer.secho(
+            "[unverified — no matching documentation found]",
+            fg=typer.colors.YELLOW,
+            bold=True,
+        )
+    typer.echo(data["answer"])
 
 
 if __name__ == "__main__":

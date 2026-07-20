@@ -19,6 +19,7 @@ from backend.decision_engine.repo_scanner import scan_repo
 from backend.llm.client import build_prompt, generate
 from backend.rag.ingest import get_embedder
 from backend.rag.retrieve import get_chunks_by_ids, retrieve
+from backend.tutor import session_state
 
 logger = logging.getLogger("uvicorn.error")  # visible in uvicorn's output
 
@@ -52,6 +53,32 @@ class RecommendRequest(BaseModel):
     requirements: dict[str, str] = {}
     notes: str | None = None
     repo_path: str | None = None
+
+
+class TutorRequest(BaseModel):
+    session_id: str | None = None  # omit to start a new session
+    db: str | None = None  # required on start: postgres | mongo
+    skill_level: str | None = None  # required on start; may be updated later
+    message: str | None = None  # learner's reply/question for the current turn
+    advance: bool = False  # mark current topic complete, move to the next
+
+
+# Phase 10: with syntactically-close DBs in the KB, cross-DB comparison
+# passages (e.g. MySQL's upsert section contrasting PostgreSQL) contaminate
+# single-DB queries — measured: "How do I do an upsert in PostgreSQL?" pulled
+# a MySQL chunk at 0.4873. When a query names exactly ONE known DB, retrieval
+# is filtered to it; naming two (comparison questions) or none leaves
+# retrieval unfiltered on purpose.
+DB_MENTION_PATTERNS = {
+    "postgres": re.compile(r"\b(postgres(?:ql)?|pg)\b", re.IGNORECASE),
+    "mysql": re.compile(r"\b(mysql|innodb|myisam)\b", re.IGNORECASE),
+    "mongo": re.compile(r"\b(mongo(?:db)?|mongosh)\b", re.IGNORECASE),
+}
+
+
+def detect_db_filter(text: str) -> str | None:
+    mentioned = [db for db, pat in DB_MENTION_PATTERNS.items() if pat.search(text)]
+    return mentioned[0] if len(mentioned) == 1 else None
 
 
 def select_chunks(results: list[dict]) -> list[dict]:
@@ -133,7 +160,12 @@ def ask(request: AskRequest) -> dict:
             cached["cached_query"],
         )
     else:
-        results = retrieve(request.question, k=RETRIEVE_K, embedding=embedding)
+        results = retrieve(
+            request.question,
+            k=RETRIEVE_K,
+            embedding=embedding,
+            db=detect_db_filter(request.question),
+        )
         chunks = select_chunks(results)
         semantic_cache.store(
             request.question, embedding, [c["id"] for c in chunks]
@@ -165,6 +197,79 @@ def ask(request: AskRequest) -> dict:
     }
 
 
+@app.post("/tutor/session")
+def tutor_session(request: TutorRequest) -> dict:
+    if request.session_id is None:
+        if not request.db or not request.skill_level:
+            raise HTTPException(
+                status_code=400,
+                detail="Starting a session requires db (postgres|mongo) and "
+                "skill_level.",
+            )
+        try:
+            session = session_state.create_session(request.db, request.skill_level)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        session = session_state.get_session(request.session_id)
+        if session is None:
+            raise HTTPException(
+                status_code=404, detail=f"No session {request.session_id!r}"
+            )
+        if request.skill_level and request.skill_level != session["skill_level"]:
+            session = session_state.update_skill(
+                request.session_id, request.skill_level
+            )
+        if request.advance:
+            session = session_state.advance_session(request.session_id)
+
+    if session["current_topic"] is None:
+        return {
+            "status": "complete",
+            "session": session,
+            "answer": "Curriculum complete — every topic has been covered. "
+            "Start a new session to revisit a database from the beginning.",
+        }
+
+    # Ground the lesson in KB docs for the current topic where they exist;
+    # topics without ingested docs honestly fall back to Rule 2 behavior.
+    # The learner's message joins the retrieval query — a follow-up naming a
+    # specific feature (e.g. MERGE) must pull that chunk into context, or the
+    # model answers it from stale training memory (found in Phase 8 testing).
+    retrieval_query = f"{session['db']} {session['current_topic']}"
+    if request.message:
+        retrieval_query += f" {request.message[:300]}"
+    chunks = select_chunks(
+        retrieve(retrieval_query, k=RETRIEVE_K, db=detect_db_filter(retrieval_query))
+    )
+    context = format_chunks(chunks) if chunks else ""
+    user_input = (
+        request.message
+        or f"Teach me the current topic: {session['current_topic']}."
+    )
+    prompt = build_prompt(
+        user_input,
+        retrieved_chunks=context,
+        mode="tutor",
+        learner_profile=session_state.learner_profile(session),
+    )
+    answer = generate(prompt)
+    rule2_enforced = False
+    if not chunks:
+        answer, rule2_enforced = enforce_rule2(answer)
+    return {
+        "status": "ok",
+        "session": session,
+        "answer": answer,
+        "context_used": bool(chunks),
+        "rule2_enforced": rule2_enforced,
+        "sources": [
+            {key: c[key] for key in ("id", "source", "heading", "distance")}
+            for c in chunks
+        ],
+    }
+
+
 @app.post("/recommend")
 def recommend(request: RecommendRequest) -> dict:
     known_signals = None
@@ -189,19 +294,38 @@ def recommend(request: RecommendRequest) -> dict:
             "known_signals": known_signals,
         }
 
-    user_input = rubric.build_recommendation_input(
-        provided, known_signals=known_signals, notes=request.notes
-    )
+    user_input = rubric.build_recommendation_input(provided, notes=request.notes)
     # Ground the recommendation in KB docs where they genuinely apply
     # (consistency/transactions/scaling chunks); the relevance filter keeps
     # unrelated docs out, and with no relevant docs Rule 2 applies as usual.
     retrieval_query = " ".join(
         provided[field] for field in ("data_shape", "access_patterns", "consistency")
     )
-    chunks = select_chunks(retrieve(retrieval_query, k=RETRIEVE_K))
+    chunks = select_chunks(
+        retrieve(retrieval_query, k=RETRIEVE_K, db=detect_db_filter(retrieval_query))
+    )
     context = format_chunks(chunks) if chunks else ""
-    prompt = build_prompt(user_input, retrieved_chunks=context, mode="recommend")
+    prompt = build_prompt(
+        user_input,
+        retrieved_chunks=context,
+        mode="recommend",
+        known_signals=rubric.format_signals(known_signals),
+    )
     answer = generate(prompt)
+    answer, score_report = rubric.enforce_scores(answer)
+    if score_report["status"] == "non_numeric":
+        # Section 7: reject/re-request on non-numeric score cells. A temp-0
+        # retry would reproduce the same output, so re-request with slight
+        # variation; keep the retry only if it actually parses clean.
+        logger.info(
+            "[recommend] non-numeric score cells %s — re-requesting",
+            score_report["non_numeric_cells"],
+        )
+        retry_answer, retry_report = rubric.enforce_scores(
+            generate(prompt, temperature=0.3)
+        )
+        if retry_report["status"] == "ok":
+            answer, score_report = retry_answer, retry_report
     rule2_enforced = False
     if not chunks:
         answer, rule2_enforced = enforce_rule2(answer)
@@ -211,6 +335,7 @@ def recommend(request: RecommendRequest) -> dict:
         "context_used": bool(chunks),
         "rule2_enforced": rule2_enforced,
         "known_signals": known_signals,
+        "score_enforcement": score_report,
         "sources": [
             {key: c[key] for key in ("id", "source", "heading", "distance")}
             for c in chunks

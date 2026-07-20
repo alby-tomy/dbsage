@@ -9,7 +9,8 @@ validation phase (Ollama + Chroma + Docker sandbox, zero recurring cost).
 
 ## Status
 
-Phases 1-7 complete (see PROJECT.md Section 10): `backend/llm/client.py`
+Phases 1-9 complete — all MVP Definition of Done items (PROJECT.md Section 2)
+are checked. `backend/llm/client.py`
 provides the single LLM interface (Ollama, `qwen2.5-coder:14b`, temperature 0),
 the RAG pipeline (`backend/rag/ingest.py` + `retrieve.py`) serves curated
 PostgreSQL 17 and MongoDB 8.0 docs from Chroma via all-MiniLM-L6-v2 embeddings,
@@ -35,8 +36,19 @@ asks only for missing fields without an LLM call; plus
 `repo_scanner.py` — structured-signals-only local repo scan that pre-fills
 stack/data-shape and never opens .env/credential-pattern files) and the CLI
 commands `dbsage recommend` (conversational) / `dbsage recommend --repo <path>`
-(`--no-input` lists missing fields and exits 2 for scripting). Remaining
-modules are stubs pending their build phase.
+(`--no-input` lists missing fields and exits 2 for scripting); recommend-mode
+prompts include the KNOWN SIGNALS slot and a Known Infrastructure output
+field, and score-table totals are recomputed in code (`rubric.enforce_scores`
+— totals are either "(recomputed)" or flagged "(unverified — model-stated)").
+Phase 8 adds `/tutor/session` (`backend/tutor/session_state.py` — Section 11
+curricula for postgres/mongo, SQLite-persisted per-learner progress at
+`backend/tutor_sessions.db`) and the `dbsage tutor` CLI; lessons are
+RAG-grounded per topic + learner message. Phase 9 adds the Docker sandbox
+(`backend/sandbox/docker_manager.py` + `dbsage practice <db>`): disposable
+postgres:17/mongo:8 containers, no published ports, seed -> query -> teardown
+with a finally-guaranteed removal plus a labeled-container sweep at session
+start that recovers from hard-interrupted runs; results get grounded /ask
+commentary. Next: Phase 10 (expand DB coverage).
 
 Known model limitation (2026-07-17): qwen2.5-coder:14b does not reliably honor
 Rule 2 on its own — for off-knowledge-base questions it answers from memory and

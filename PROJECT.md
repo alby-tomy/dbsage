@@ -40,17 +40,19 @@ Milvus) — delivered through three capabilities:
 
 The MVP is complete when all of the following are true:
 
-- [ ] `/ask` endpoint returns a grounded, cited answer for at least 2 DB types (start
+- [x] `/ask` endpoint returns a grounded, cited answer for at least 2 DB types (start
       with PostgreSQL + MongoDB), verified against a 30–50 question eval set with
-      manually-confirmed correct answers
-- [ ] `/recommend` endpoint asks for missing required inputs (data shape, access
+      manually-confirmed correct answers — **Phases 2-3, 6**
+- [x] `/recommend` endpoint asks for missing required inputs (data shape, access
       pattern, scale, consistency needs, stack constraints) before answering, and
-      returns a ranked recommendation with explicit tradeoffs
-- [ ] `/tutor/session` endpoint tracks a learner's progress across at least one topic
+      returns a ranked recommendation with explicit tradeoffs — **Phase 7**
+- [x] `/tutor/session` endpoint tracks a learner's progress across at least one topic
       sequence for one DB, and adapts explanation depth based on stated skill level
-- [ ] CLI can call all three endpoints
-- [ ] Semantic retrieval cache is functioning (measurable cache hit rate on repeated/
-      similar queries)
+      — **verified Phase 8: multi-turn session, skill-level adaptation, survives
+      server restart (SQLite-persisted)**
+- [x] CLI can call all three endpoints
+- [x] Semantic retrieval cache is functioning (measurable cache hit rate on repeated/
+      similar queries) — **Phase 5, 8.1% hit rate on eval set, 3/3 paraphrase hits**
 - [ ] Local Docker sandbox can spin up a disposable Postgres or Mongo container,
       run a query, and tear it down
 - [x] Eval set shows the model's answers are correct on ≥90% of the verified set
@@ -121,7 +123,12 @@ dbsage/
 │   │   └── client.py            # Single LLM interface — swap point for migration
 │   ├── rag/
 │   │   ├── ingest.py             # Doc scraping/loading, chunking, embedding into Chroma
-│   │   └── retrieve.py           # Query Chroma, return relevant chunks
+│   │   └── retrieve.py           # Query Chroma, return relevant chunks.
+│   │                              #   Phase 8: tutor mode retrieval must be
+│   │                              #   message-aware (query on the learner's
+│   │                              #   actual message), not topic-only — topic-only
+│   │                              #   retrieval caused a confirmed fabrication
+│   │                              #   (Category A, see Section 7)
 │   ├── cache/
 │   │   └── semantic_cache.py     # SQLite-backed semantic retrieval cache
 │   ├── decision_engine/
@@ -323,8 +330,27 @@ the reasoning explicit and comparable, not a scientific measurement. Say so if a
 unreliable at arithmetic — do not trust the model's stated weighted total. Parse
 the individual dimension scores from the response and recompute the weighted total
 in code before returning it to the user, overriding whatever the model stated.
-Reject/re-request generation if any score cell isn't numeric 1-10 despite the
-instruction above (mirrors how Rule 2 needed a code check, not just a prompt ask).
+
+**Outcome (Phase 7, confirmed at temperature 0 and 0.3):** the model is
+incorrigible on this specific instruction — it persists in returning qualitative
+words ("High"/"Medium"/"Limited") for the last 3 dimensions (developer
+familiarity, query flexibility, transaction support) regardless of retry or
+temperature. A retry-once-at-0.3 fallback does not fix it and is not worth
+repeating further. The correct behavior, now implemented: when all cells are
+numeric, recompute the total and label the column `(recomputed)`; when any cell
+is non-numeric, do NOT attempt to force/guess a number — label the total column
+`(unverified — model-stated)` and surface a CLI warning. A total the code hasn't
+verified must never display as if it were clean data. This is the same principle
+as Rule 2's guardrail (visible honesty over silent failure) applied to a case
+where the underlying fix only partially succeeded.
+
+**Known Infrastructure field — partial fix (Phase 7 re-test):** forcing the field
+into the output did stop the model from silently ignoring scanned signals (it
+correctly added a relevant candidate — e.g. a vector DB — it previously omitted),
+but it still tends to just *list* the known infrastructure rather than deliver
+the spec's required explicit keep/replace/supplement verdict on it. Signal-
+blindness is fixed; verdict quality is the familiar 14B reasoning ceiling. Logged
+as a tracked limitation, not chased further at this model size.
 
 **tutor:**
 ```
@@ -423,6 +449,38 @@ Entry-level correctness: 92.6% (25/27), clearing the 90% DoD threshold. The
 retrieval-cutoff fix (same-document min-2 supplement, Section on caching/retrieval
 above) is confirmed to affect only its target entry — a clean, verified A/B against
 `baseline_v1.md`, which is preserved as the pre-fix reference, not deleted.
+
+### Two distinct failure categories — treat them differently (established across Phases 3-8)
+
+By Phase 8, enough incidents have accumulated to draw a real distinction that
+should guide triage on any future fabrication/error found in this system:
+
+**Category A — incomplete retrieved context → confident fabrication. Fixable.**
+Every confirmed instance of this category was resolved by an engineering fix, not
+prompt tuning alone:
+1. Rule 2 violations (Phase 3) — fixed by code-level `enforce_rule2()`
+2. `pg-crud-002`'s fabricated MERGE syntax (Phase 6) — fixed by the same-document
+   min-2 retrieval supplement
+3. Tutor's false "PostgreSQL does not have MERGE" claim (Phase 8) — fixed by
+   making tutor retrieval message-aware instead of topic-only, so a learner
+   naming a specific feature actually pulls the relevant chunk into context
+
+**When a new fabrication is found, check Category A first:** was the right
+documentation chunk actually retrieved and in context? If not, the fix is a
+retrieval/engineering problem with a real solution, as demonstrated three times
+now — don't default to logging it as an unfixable model limitation before ruling
+this out.
+
+**Category B — complete, correct retrieved context → still generates a wrong
+claim. Not fixable at this model size.** Confirmed instances: `mg-txn-002`
+(false claim about MongoDB transaction scope), `pg-mvcc-001` (over-generalized
+isolation-level behavior), `pg-crud-002`'s ungrounded "RETURNING since 9.1" trivia
+— all had correct context present (proven via identical-context paraphrase twins
+answering correctly), yet still erred. No retrieval or prompt fix available; this
+is genuine generation-reliability variance in qwen2.5-coder:14b. Track occurrence
+rate across future phases as ongoing evidence for the Section 9 migration
+decision — do not spend engineering effort trying to eliminate Category B errors
+at the current model size.
 
 ---
 
