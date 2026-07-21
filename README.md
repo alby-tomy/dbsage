@@ -10,7 +10,7 @@ validation phase (Ollama + Chroma + Docker sandbox, zero recurring cost).
 ## Status
 
 Phases 1-9 complete — all MVP Definition of Done items (PROJECT.md Section 2)
-are checked. `backend/llm/client.py`
+are checked; Phase 10 (DB coverage expansion) is underway. `backend/llm/client.py`
 provides the single LLM interface (Ollama, `qwen2.5-coder:14b`, temperature 0),
 the RAG pipeline (`backend/rag/ingest.py` + `retrieve.py`) serves curated
 PostgreSQL 17 and MongoDB 8.0 docs from Chroma via all-MiniLM-L6-v2 embeddings,
@@ -48,7 +48,35 @@ RAG-grounded per topic + learner message. Phase 9 adds the Docker sandbox
 postgres:17/mongo:8 containers, no published ports, seed -> query -> teardown
 with a finally-guaranteed removal plus a labeled-container sweep at session
 start that recovers from hard-interrupted runs; results get grounded /ask
-commentary. Next: Phase 10 (expand DB coverage).
+commentary. Phase 10 adds MySQL 8.4 to the knowledge base (`knowledge_base/
+mysql/8.4/`: indexing, transactions-acid, crud, innodb-locking — the InnoDB
+locking file is the deliberate architecture-contrast doc against Postgres's
+MVCC) plus a single-DB retrieval filter (`main.py: detect_db_filter`) that
+stops syntactically-close DBs from cross-contaminating single-DB queries, and
+a Rule 1 addition so ambiguous no-DB-specified questions get per-database
+answers instead of silently picking one. Baselines: `baseline_v3.md` (49
+entries; Postgres/Mongo entries unchanged at 92.6%; one new MySQL retrieval
+gap found and logged, not yet fixed — see the file for details).
+
+Phase 10 also adds Redis 8.0 (`knowledge_base/redis/8.0/`: data-types,
+expiry-ttl, persistence, commands-crud — persistence is the deliberate
+architecture-contrast doc, since Redis is in-memory-first with optional
+durability, the inverse of the other three DBs' disk-first model). The
+deliberate Redis-TTL-vs-MongoDB-TTL-index overlap check came back clean in
+both directions; `redis-syn-001` in the eval set is a permanent regression
+test for it. Baseline: `baseline_v4.md` (59 entries; corrected entry-level
+correctness 92.2% raw / 96.1% human-adjusted — see the file, the script's own
+raw numbers double-count one already-known error as fixed when it wasn't).
+Two process findings from this run, worth knowing before adding CosmosDB:
+(1) a durable prompt change (the Rule 1 multi-DB clause) between eval runs
+regenerates every answer's exact text at temperature 0, even for unrelated
+questions — expected, not instability, but it invalidates byte-diff
+regression checks for that run; content-level checking (coverage + expanded
+manual reads) is required instead. (2) Validate future paraphrase pairs with
+single-item `encode([text])` calls, not batched `encode([a, b])` — batching
+inflated a real pair's similarity from 0.9154 (live) to 0.9920 (offline),
+enough to make it clear the 0.92 cache threshold in validation but miss it
+at runtime. Next: CosmosDB.
 
 Known model limitation (2026-07-17): qwen2.5-coder:14b does not reliably honor
 Rule 2 on its own — for off-knowledge-base questions it answers from memory and

@@ -53,11 +53,18 @@ The MVP is complete when all of the following are true:
 - [x] CLI can call all three endpoints
 - [x] Semantic retrieval cache is functioning (measurable cache hit rate on repeated/
       similar queries) — **Phase 5, 8.1% hit rate on eval set, 3/3 paraphrase hits**
-- [ ] Local Docker sandbox can spin up a disposable Postgres or Mongo container,
-      run a query, and tear it down
+- [x] Local Docker sandbox can spin up a disposable Postgres or Mongo container,
+      run a query, and tear it down — **Phase 9: leak-free on happy path, on
+      error, and on hard-interrupt (label-sweep recovery on next session start)**
 - [x] Eval set shows the model's answers are correct on ≥90% of the verified set
-      — **92.6% (25/27) achieved, `baseline_v2.md`, see Section 7 for details**
+      — **96.1% human-adjusted (92.2% raw) achieved as of `baseline_v4.md` (now
+      4 DBs: Postgres/Mongo/MySQL/Redis), see Section 7 for details**
       (adjust threshold as needed, but this must be measured, not assumed)
+
+**MVP status: complete (Phases 0-9).** Every item above is checked against
+measured evidence, not assumption. Remaining work (Section 10, Phase 10 onward)
+is knowledge-base expansion and the ongoing Section 9 migration decision, not
+MVP-blocking.
 
 ---
 
@@ -143,6 +150,8 @@ dbsage/
 │   ├── knowledge_base/           # Raw ingested docs, version-aware structure:
 │   │                              #   knowledge_base/postgres/17/, postgres/16/
 │   │                              #   knowledge_base/mongo/8/, mongo/7/
+│   │                              #   knowledge_base/mysql/8.4/ (Phase 10)
+│   │                              #   knowledge_base/redis/8.0/ (Phase 10)
 │   │                              #   knowledge_base/patterns/ (sharding, replication,
 │   │                              #   CQRS, event-sourcing — cross-cutting concepts
 │   │                              #   not tied to one DB/version)
@@ -211,7 +220,11 @@ RULES:
 1. Context usage: if retrieved context below covers the question, use it and ground
    every technical claim in it. If it does not cover the question, say so explicitly
    — do not fill the gap from training-data memory unless the user explicitly asks
-   for a best-effort answer without documentation backing.
+   for a best-effort answer without documentation backing. If the retrieved context
+   spans more than one database (the user's question did not name a specific one),
+   address each database's behavior separately and explicitly under its own
+   heading — do not silently answer for only one database while ignoring retrieved
+   context for the others, and never blend two databases' syntax together.
 2. If RETRIEVED CONTEXT states that no documentation was retrieved for this query,
    you MUST NOT claim "official documentation" or any specific doc source as your
    basis, and Confidence MUST be Low. This applies even if you believe you know the
@@ -437,37 +450,60 @@ despite the factual error). No cheap fix exists for this class; it is a direct,
 measured data point for the Section 9 migration trigger ("eval set shows local
 model accuracy plateauing"), not something to chase with more prompt engineering
 at this model size. Track its rate across future eval runs rather than treating
-any single occurrence as something to patch. **Same class, minor severity
+any single occurrence as something to patch.
+
+**Pre-identified Category A risk (Phase 9, not yet triggered):** sandbox
+(`dbsage practice`) explanations currently run ungrounded by structural default —
+the composed question is dominated by literal query text and result rows, which
+pushes cosine distance past the 0.58 cutoff, so relevant KB chunks (e.g. `crud.md`)
+don't reach the explanation even when directly applicable. The honest-fallback
+behavior (Low confidence, unverified) has correctly masked this so far — no wrong
+explanation has occurred — but if one does, it is near-certain Category A, not
+Category B. Fix (not yet applied, no bug to justify it yet): retrieval-query
+composition for the practice flow needs to separate "what is this query/result
+about, topically" from the raw literal text, the same class of fix as the tutor's
+message-aware retrieval change in Phase 8. **Same class, minor severity
 (baseline v2):** `pg-crud-002`'s corrected answer separately stated `RETURNING`
 was introduced in PostgreSQL "9.1" — actually 8.2, an ungrounded specific claim
 with no basis in retrieved context. Same failure shape as the two material
 errors above (confident, specific, unsupported) but lower stakes since it's
 incidental trivia rather than core guidance. Logged, not chased.
 
-**Baseline v2 is the canonical reference going forward** (`backend/eval/baseline_v2.md`).
-Entry-level correctness: 92.6% (25/27), clearing the 90% DoD threshold. The
-retrieval-cutoff fix (same-document min-2 supplement, Section on caching/retrieval
-above) is confirmed to affect only its target entry — a clean, verified A/B against
-`baseline_v1.md`, which is preserved as the pre-fix reference, not deleted.
+**Baseline v4 is the canonical reference going forward** (`backend/eval/baseline_v4.md`,
+superseding v3; v1-v3 preserved as historical A/B references, not deleted).
+Entry-level correctness: 96.1% human-adjusted (92.2% raw) — both corrected from
+the automated report's inflated 98.0%/94.1% after human review caught a scoring
+false-positive (see Eval Methodology Lessons below). Both corrected numbers are
+at or above v3, and the regression check on all 45 pre-existing entries is clean.
 
-### Two distinct failure categories — treat them differently (established across Phases 3-8)
+### Two distinct failure categories — treat them differently (established across Phases 3-10)
 
-By Phase 8, enough incidents have accumulated to draw a real distinction that
+By Phase 10, enough incidents have accumulated to draw a real distinction that
 should guide triage on any future fabrication/error found in this system:
 
 **Category A — incomplete retrieved context → confident fabrication. Fixable.**
-Every confirmed instance of this category was resolved by an engineering fix, not
-prompt tuning alone:
+Every confirmed instance of this category was resolved (or has a clear fix path)
+via engineering, not prompt tuning alone:
 1. Rule 2 violations (Phase 3) — fixed by code-level `enforce_rule2()`
 2. `pg-crud-002`'s fabricated MERGE syntax (Phase 6) — fixed by the same-document
    min-2 retrieval supplement
 3. Tutor's false "PostgreSQL does not have MERGE" claim (Phase 8) — fixed by
    making tutor retrieval message-aware instead of topic-only, so a learner
    naming a specific feature actually pulls the relevant chunk into context
+4. `my-innodb-001`'s false "InnoDB does not support full-text indexes natively"
+   claim (Phase 10) — the FULLTEXT-bearing chunk didn't make the top-4 for that
+   question's phrasing, so the model filled the gap from incorrect training
+   memory (backwards from the KB's own content). **Still unfixed as of v4**
+   (confirmed verbatim recurrence on manual re-read) — the automated scorer
+   stopped flagging it in v4 only because the regenerated answer happened to
+   contain an unrelated word that coincidentally satisfied the keyword check,
+   not because it was resolved. See Eval Methodology Lessons below. Remains a
+   candidate for the same kind of targeted retrieval-tuning pass `pg-crud-002`
+   received before Phase 7.
 
 **When a new fabrication is found, check Category A first:** was the right
 documentation chunk actually retrieved and in context? If not, the fix is a
-retrieval/engineering problem with a real solution, as demonstrated three times
+retrieval/engineering problem with a real solution, as demonstrated four times
 now — don't default to logging it as an unfixable model limitation before ruling
 this out.
 
@@ -480,7 +516,113 @@ answering correctly), yet still erred. No retrieval or prompt fix available; thi
 is genuine generation-reliability variance in qwen2.5-coder:14b. Track occurrence
 rate across future phases as ongoing evidence for the Section 9 migration
 decision — do not spend engineering effort trying to eliminate Category B errors
-at the current model size.
+at the current model size. **Update (v4): `mg-txn-002` was not observed in the
+v4 run.** Logged as "not observed," not "fixed" — nothing was deliberately
+changed that would explain its absence, so recurrence should still be expected
+and actively checked for in future runs, not assumed resolved.
+
+### Eval methodology lessons (Phase 10, Redis / v4)
+
+**Prompt/rule changes invalidate byte-identical regression checking, even at
+temperature 0.** Any permanent change to `client.py`'s prompt content (e.g. the
+Rule 1 multi-DB clause added between v3 and v4) changes the literal input to the
+model, which regenerates every answer's exact text — including for questions
+completely unrelated to the change. This is expected LLM behavior, not
+instability, but it means byte-identical diffing is only a valid regression check
+when the *only* thing that changed is KB content. **Standing rule: when a phase
+modifies both the prompt/rules AND the knowledge base, fall back to
+coverage-stability plus expanded manual re-reads — do not rely on byte-identical
+diffing that run.**
+
+**Automated keyword scoring has two symmetric failure modes, both now
+confirmed.** It can under-count a correct answer (right content, different
+wording — the "correct-but-reworded" false negative). It can also, as newly
+confirmed in v4, over-count a wrong one: `my-innodb-001`'s fabrication was still
+present verbatim but stopped being flagged only because an unrelated regenerated
+sentence happened to contain a keyword the checker was matching on — a
+coincidental false positive masking a real, unfixed error. **Standing process
+rule: every previously-identified error entry (currently `my-innodb-001`,
+`mg-txn-002`, `pg-mvcc-001`, `pg-crud-002`'s trivia) must be manually re-read
+every future eval run regardless of what the automated scorer reports for it.**
+"No longer flagged" has been proven to not reliably mean "fixed."
+
+**Tooling gotcha (minor, contained):** offline cache-threshold validation using
+batch-encoded embeddings is not guaranteed equivalent to the live single-query
+encoding path for `all-MiniLM-L6-v2` — a paraphrase pair validated offline at
+0.9920 similarity scored 0.9154 live, missing the 0.92 cache threshold. Not a
+cache defect; a validation-script bug. Offline validation should single-encode
+to match production behavior.
+
+### Phase 10, Redis addition — findings
+
+**Version chosen: Redis 8.0**, not the newer 8.8.0, for the same reason as MySQL
+8.4 over 9.7 — 8.0 (notable as the release that added the AGPLv3 licensing
+option, a well-documented milestone) is within verifiable knowledge; 8.8-specific
+behavior would be guesswork. This version-conservatism pattern is now established
+for every DB addition, not just MySQL's.
+
+**Cross-contamination — the one plausible overlap point (Redis TTL vs MongoDB
+TTL indexes) tested clean in both directions**, empirically confirmed rather than
+assumed: a bare no-DB "what happens when a key expires" query surfaced zero
+MongoDB chunks even at k=6 — genuinely low overlap, unlike the MySQL/Postgres
+upsert case that needed `detect_db_filter()`. `redis-syn-001` is now a permanent
+eval entry stress-testing this exact pair, the same role `my-syn-001`/`002` play
+for MySQL/Postgres.
+
+**A different multi-DB risk surfaced from Redis's own content, not from
+retrieval ranking:** `persistence.md` deliberately contrasts Redis's in-memory-
+first model against PG/MySQL/Mongo's disk-first model *within a Redis-tagged
+document* — meaning a chunk retrieved for a pure Redis question can itself
+mention other DBs by name. This is architecturally different from the MySQL
+upsert case (a ranking/retrieval accident) — here the multi-DB content is
+intentional and correct, so the risk is purely about attribution discipline
+(Rule 10) staying correct when explaining the contrast, not about `detect_db_filter()`
+misfiring. Confirmed clean in this round; worth a specific check on any future
+DB addition whose documentation similarly contrasts itself against existing KB
+content by design.
+
+**Regression discipline held:** all 45 pre-existing entries showed zero coverage
+regressions (though see Eval Methodology Lessons — byte-identical diffing wasn't
+valid this round due to the concurrent Rule 1 change, so this was confirmed via
+coverage-stability and manual re-reads instead).
+
+
+
+**Version chosen: MySQL 8.4 LTS**, not the newer 9.7 release, because source
+content can be verified against the official 8.4 manual while 9.7-specific
+changes post-date available knowledge — labeling 8.4-era facts as 9.7 would
+violate the KB's own version-attribution discipline (Rule 3). Same reasoning
+should apply to every future DB addition: verifiable-and-slightly-behind beats
+current-but-unverifiable.
+
+**Cross-DB contamination fix — `detect_db_filter()` in `main.py`:** MySQL's own
+docs deliberately contrast PostgreSQL syntax (to help people migrating between
+them), which made MySQL's upsert-comparison content semantically close enough to
+outrank the correct PG chunk for a pure-Postgres question (0.4873 distance —
+closer than some legitimate matches). Fix: when a question names exactly one
+known database, retrieval filters to that database only; naming two databases
+(comparison questions) or none leaves retrieval unfiltered. This is a permanent
+piece of the retrieval pipeline now, not a one-off patch — expect it to matter
+again for any future DB whose docs explicitly contrast against an existing one.
+
+**Multi-DB blending, caught and fixed the same phase it was introduced:** with
+3 DBs in the KB, an unfiltered ambiguous query (no DB named) can retrieve chunks
+spanning multiple databases. Initial behavior silently answered for one database
+only, discarding retrieved context for the others — a Rule 10 violation, distinct
+from Category A/B above (correct chunks were retrieved; the failure was in
+attribution discipline, not retrieval or grounding). Fixed via the Rule 1
+multi-DB clause above (verified: `my-syn-001`, `my-syn-002` — AUTO_INCREMENT vs
+IDENTITY/SERIAL and upsert syntax comparisons — now produce clearly separated,
+correctly-attributed per-database sections with no syntax inference across DBs).
+**Re-check this specifically for every future DB addition that has any
+syntax/vocabulary overlap with an existing one** — it only surfaces once a
+second or third similar DB exists to blend with, so it won't show up in a
+single-DB or low-overlap addition's testing.
+
+**Regression discipline held:** all 27 original Postgres/Mongo eval entries
+carried into v3 byte-identical (0 source-list changes, 0 coverage regressions) —
+confirms adding a third, syntactically-close DB did not degrade the first two.
+Entry-level correctness on the original subset stayed exactly 92.6%, matching v2.
 
 ---
 

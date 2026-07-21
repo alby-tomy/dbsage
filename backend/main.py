@@ -73,6 +73,11 @@ DB_MENTION_PATTERNS = {
     "postgres": re.compile(r"\b(postgres(?:ql)?|pg)\b", re.IGNORECASE),
     "mysql": re.compile(r"\b(mysql|innodb|myisam)\b", re.IGNORECASE),
     "mongo": re.compile(r"\b(mongo(?:db)?|mongosh)\b", re.IGNORECASE),
+    # Added Phase 10 (Redis KB existed one phase before this pattern did —
+    # prior Redis contamination tests passed on semantic separation alone,
+    # not this filter; fixed here alongside the CosmosDB addition).
+    "redis": re.compile(r"\bredis\b", re.IGNORECASE),
+    "cosmosdb": re.compile(r"\b(cosmos ?db|azure cosmos)\b", re.IGNORECASE),
 }
 
 

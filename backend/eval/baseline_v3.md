@@ -197,3 +197,119 @@ Limitations:
 
 Confidence: High | Basis: directly covered in retrieved docs
 ```
+
+
+---
+
+## Human review (2026-07-19 — v3, after adding MySQL 8.4 to the knowledge base)
+
+### Regression check on the original 27 PostgreSQL/MongoDB entries — clean
+
+All 27 v2 on-KB/paraphrase entries carried into v3 unchanged: **0 source-list
+changes, 0 coverage regressions, 35/35 shared entries byte-identical answers**
+(the two v2 off-KB entries that disappeared, off-005/off-006, didn't regress —
+they graduated to on-KB MySQL entries once InnoDB docs existed, per the eval
+set changelog). Entry-level correctness on this original subset: **25/27 =
+92.6%, identical to v2.** Adding a third, syntactically-close database did
+**not** degrade retrieval precision or answer quality for Postgres or MongoDB.
+
+### Ambiguous no-DB-specified query — real gap found, fixed, verified
+
+Per your instruction, checked `/ask` on `"how do transactions work"` (no DB
+named) before finalizing. Retrieval correctly returned chunks from all three
+databases (working as designed for an unspecified-DB query), but the
+generated answer **silently picked PostgreSQL** and presented it as the
+answer, discarding the MySQL and MongoDB context without disclosure — a
+Rule-10-adjacent gap: correct chunks retrieved, no per-DB attribution
+guidance for the ambiguous case. Fixed with a small addition to Rule 1 in
+`backend/llm/client.py` (not a retrieval change): when retrieved context
+spans more than one database, address each explicitly under its own heading.
+Re-tested the same query post-fix: the answer now has three clearly labeled
+sections (PostgreSQL/MySQL/MongoDB), each using that database's own correct
+syntax, no blending. This fix does not touch any of the 49 eval entries
+(every eval question names its DB explicitly), so no eval re-run was needed
+for it.
+
+Side note, not part of what you asked me to check: the post-fix MongoDB
+section claims transactions are "limited to a single replica set" — this
+contradicts the ingested doc (sharded-cluster transaction support since 4.2)
+and traces to only the single-document-atomicity intro chunk being retrieved,
+not the multi-document-transactions section with the sharding detail. Logging
+as a new Category A candidate, not fixing now — outside the scope you set for
+this check.
+
+### Syntax-difference stress test (Rule 10) — both entries clean
+
+**my-syn-001** (AUTO_INCREMENT vs IDENTITY/SERIAL) and **my-syn-002** (MySQL
+vs PostgreSQL upsert): both retrieved chunks from both databases (two DBs
+named -> retrieval intentionally left unfiltered) and produced clearly
+separated, correctly-attributed sections — `AUTO_INCREMENT` +
+`LAST_INSERT_ID()` for MySQL vs `SERIAL`/`GENERATED...IDENTITY` +
+`INSERT...RETURNING` for PostgreSQL; `ON DUPLICATE KEY UPDATE` + `AS new` for
+MySQL vs `ON CONFLICT` + `EXCLUDED` for PostgreSQL. No cross-DB syntax
+inference in either answer — Rule 10 held under direct stress.
+
+### Category B recurrence — same three, unchanged
+
+`mg-txn-002`, `pg-mvcc-001`, `pg-crud-002` are byte-identical to v2 (expected
+at temperature 0 with unchanged context). Still tracked, not chased.
+
+### New MySQL content — 9/12 clean, 1 genuine new issue found
+
+All 12 new MySQL entries were read in full (not just the 3 the script
+flagged):
+
+- **9 entries (my-idx-001/002, my-lock-001/002, my-crud-002, my-txn-002,
+  my-innodb-002, my-syn-001/002) — 100% coverage, no errors found.** Content
+  checked against the source docs, including the MySQL/PostgreSQL contrast
+  claims (clustered vs heap storage, prefix indexes, next-key locks, deadlock
+  handling, REPLACE INTO risks, implicit-commit DDL) — all accurate.
+- **my-txn-001** and **my-crud-001** — missing-keyword flags are **scoring
+  artifacts, not real gaps**: my-txn-001's answer never uses the literal word
+  "InnoDB" while correctly explaining MySQL's REPEATABLE READ default (the
+  question was about isolation levels, not the storage engine name); my-
+  crud-001 says "duplicate key" instead of the literal words "unique" or
+  "primary key" while correctly describing `ON DUPLICATE KEY UPDATE`. Content
+  is fully correct in both.
+- **my-innodb-001 — a genuine new material error, and a confirmed Category A
+  case.** The answer states *"InnoDB does not support full-text indexes
+  natively; they are available in the MyISAM storage engine"* — this is
+  backwards and contradicts the project's own ingested doc
+  (`mysql/8.4/indexing.md`: "FULLTEXT — ... on InnoDB CHAR/VARCHAR/TEXT
+  columns"). Checked Category A first, per your standing triage rule: the
+  retrieved sources for this question were `indexing#000` (intro) and
+  `indexing#002` ("Index basics and syntax") — **not** `indexing#004`
+  ("MySQL-specific index features," which contains the FULLTEXT sentence).
+  The needed chunk simply wasn't retrieved for this question's phrasing
+  ("What is the InnoDB storage engine in MySQL?" doesn't lexically point at
+  the indexing doc's FULLTEXT bullet), so the model filled the gap from
+  incorrect training memory instead of flagging uncertainty — the same
+  causal shape as the three prior confirmed Category A fixes, but a
+  different mechanism (top-4 ranking miss on a broad "what is X" question,
+  not the single-chunk starvation the existing min-2 supplement addresses).
+  **Not fixed in this pass** — logged for a deliberate retrieval-tuning pass
+  rather than a rushed patch, consistent with how pg-crud-002 got its own
+  dedicated fix cycle before Phase 7 rather than a same-turn patch.
+
+### Entry-level correctness
+
+| | v2 (37 entries) | v3 (49 entries) |
+|---|---|---|
+| On-KB + paraphrase entries | 27 | 39 |
+| 100% key-fact coverage | 26/27 | 35/39 |
+| Material errors (human read) | 1 (mg-txn-002) | 2 (mg-txn-002, my-innodb-001) |
+| **Raw fully-correct-and-complete** | **25/27 = 92.6%** | **34/39 = 87.2%** |
+| Scoring-artifact exclusions | 0 | 2 (my-txn-001, my-crud-001 — content correct, keyword miss) |
+| **Human-adjusted fully-correct** | **25/27 = 92.6%** | **36/39 = 92.3%** |
+
+The raw dip (92.6% -> 87.2%) is fully explained by the new MySQL content: two
+scoring artifacts and one genuine new error, none of which touch the
+Postgres/Mongo entries (those are 25/27 = 92.6%, unchanged to the decimal).
+Once scoring artifacts are excluded — the same human-review discipline
+applied throughout this project — adjusted correctness (92.3%) is
+statistically flat against v2. The one confirmed new material error
+(my-innodb-001) is real and worth a dedicated retrieval-tuning pass before
+MySQL coverage is trusted as fully validated, but it is not evidence that
+adding a third DB degraded the system generally — it's a single-question,
+single-chunk gap in brand-new content, caught by exactly the process built
+to catch it.
