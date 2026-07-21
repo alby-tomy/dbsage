@@ -778,6 +778,68 @@ rework — flip the flag and the savings apply immediately.
 ### Phase 12 — IDE plugin / web app
 - Only after CLI + backend are stable and validated
 
+### Phase 12 design direction — web dashboard (planning now, build later)
+
+**Inspiration source:** a reference screenshot of an unrelated eval-testing
+dashboard (dark theme, sidebar nav, stat cards, trend charts, pass/fail donut).
+DBSage's web app should share that *genre* — dark analytics dashboard — and
+that general layout grammar (sidebar + stat card row + trend chart + breakdown
+charts), but must NOT copy that product's exact branding, color palette, card
+wording, or metric set. This is a distinct application built around what DBSage
+actually tracks, not a reskin.
+
+**Why a dashboard is genuinely the right shape for DBSage, not just aesthetic
+borrowing:** by the time Phase 12 starts, the project will have 5+ eval
+baselines, a running Category A/B incident log, per-DB chunk counts, cache
+stats, and active tutor/sandbox sessions — all of which currently only exist as
+markdown files someone has to open and read. A dashboard turns accumulated
+project history into something glanceable, which is a real capability gap right
+now, not a nice-to-have.
+
+**Sidebar navigation (DBSage-specific, not the reference app's structure):**
+- Dashboard (overview, see below)
+- Ask (Q&A interface — chat-style, shows sources/confidence per Section 7's
+  qa-mode structure)
+- Recommend (the rubric-based flow — form or conversational, shows the score
+  table with the `(recomputed)`/`(unverified — model-stated)` labeling from
+  Section 7)
+- Tutor Sessions (list of active/past learner sessions, current topic/skill
+  level per session, matches `session_state.py`)
+- Sandbox (launch/monitor practice sessions, matches `docker_manager.py`)
+- Knowledge Base (per-DB chunk counts, versions covered, last ingestion date)
+- Eval Reports (baseline history — see trend chart below)
+- Settings (LLM provider toggle — Ollama vs Claude/GPT-4 per Section 9's
+  feature-flag rollout, model selection, cache threshold tuning)
+
+**Dashboard overview — stat cards (DBSage's own metrics, not the reference
+app's):**
+- DBs Covered (count + list, e.g. "5 — Postgres, MySQL, MongoDB, Redis, CosmosDB")
+- Latest Eval Correctness (human-adjusted %, with raw % as secondary, pulled
+  from the current canonical baseline file)
+- Category A / Category B Open Incidents (two separate counts — this is
+  DBSage-specific and has no equivalent in a generic eval dashboard, since it's
+  the project's own established fixable-vs-not-fixable distinction from Section 7)
+- Cache Hit Rate (current, from the semantic cache)
+- Active Tutor Sessions / Active Sandbox Sessions
+
+**Trend chart — eval correctness over baseline versions (v1→v2→v3→v4→v5...),**
+not "weeks" like the reference — DBSage's real cadence is per-KB-addition, not
+calendar time, so the x-axis should be baseline version, annotated with what
+changed at each point (e.g. "v3: +MySQL", "v4: +Redis"). This is more
+informative than a generic weekly trend line, since each point corresponds to
+a real, documented event in Section 7's findings.
+
+**Category A/B distribution chart** — replaces the reference app's generic
+"evaluation type distribution" with something DBSage-specific: incidents by
+category and by DB, since that's the project's actual recurring theme
+(Section 7) and worth surfacing visually, not just as prose in `baseline_vN.md`.
+
+**Tech stack note:** when this phase actually starts, consult the
+`frontend-design` skill for styling/design-token guidance before writing any
+UI code — don't default to generic component styling. React is the natural
+choice given the rest of the stack's Python/TypeScript-adjacent tooling, but
+this decision should be revisited at Phase 12 start, not locked in now.
+
 ---
 
 ## 11. Tutor Curriculum Skeleton (draft — refine before Phase 8)

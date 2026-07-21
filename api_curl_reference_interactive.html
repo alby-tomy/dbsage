@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DBSage API Reference</title>
+<style>
+  :root {
+    --bg: #eeefe9;
+    --surface: #ffffff;
+    --surface-2: #e3e6dd;
+    --surface-3: #d6dacd;
+    --border: #cacec0;
+    --text: #141f1b;
+    --text-dim: #52605a;
+    --text-faint: #7c8880;
+    --accent: #2f5d8a;
+    --accent-ink: #173049;
+    --accent-tint: #dce7ef;
+    --code-text: #182722;
+    --get-fg: #55605a; --get-bg: #e4e7de;
+    --post-fg: #173049; --post-bg: #dce7ef;
+    --low: #6b6320;   --low-bg: #f1edd6;
+    --high: #2f6a4a;  --high-bg: #dfefe4;
+    --err-fg: #8a3a2e; --err-bg: #f6e4df;
+    --focus: #2f5d8a;
+    --shadow: 0 1px 2px rgba(20, 31, 27, 0.07);
+    --radius: 4px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10171a; --surface: #161f23; --surface-2: #1c262a; --surface-3: #223035;
+      --border: #2b3a3f; --text: #e6ece6; --text-dim: #9baba0; --text-faint: #6c7e75;
+      --accent: #6fa9d9; --accent-ink: #cde6f6; --accent-tint: #152632; --code-text: #d6e2da;
+      --get-fg: #9aa79e; --get-bg: #1b2529; --post-fg: #bee0f5; --post-bg: #152632;
+      --low: #d8cd6f; --low-bg: #262311; --high: #7fcfa4; --high-bg: #122820;
+      --err-fg: #e8a596; --err-bg: #2b1a15;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #10171a; --surface: #161f23; --surface-2: #1c262a; --surface-3: #223035;
+    --border: #2b3a3f; --text: #e6ece6; --text-dim: #9baba0; --text-faint: #6c7e75;
+    --accent: #6fa9d9; --accent-ink: #cde6f6; --accent-tint: #152632; --code-text: #d6e2da;
+    --get-fg: #9aa79e; --get-bg: #1b2529; --post-fg: #bee0f5; --post-bg: #152632;
+    --low: #d8cd6f; --low-bg: #262311; --high: #7fcfa4; --high-bg: #122820;
+    --err-fg: #e8a596; --err-bg: #2b1a15;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  }
+  :root[data-theme="light"] {
+    --bg: #eeefe9; --surface: #ffffff; --surface-2: #e3e6dd; --surface-3: #d6dacd;
+    --border: #cacec0; --text: #141f1b; --text-dim: #52605a; --text-faint: #7c8880;
+    --accent: #2f5d8a; --accent-ink: #173049; --accent-tint: #dce7ef; --code-text: #182722;
+    --get-fg: #55605a; --get-bg: #e4e7de; --post-fg: #173049; --post-bg: #dce7ef;
+    --low: #6b6320; --low-bg: #f1edd6; --high: #2f6a4a; --high-bg: #dfefe4;
+    --err-fg: #8a3a2e; --err-bg: #f6e4df;
+    --shadow: 0 1px 2px rgba(20, 31, 27, 0.07);
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Avenir Next", "Century Gothic", "Segoe UI", ui-sans-serif, -apple-system, sans-serif;
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+  ::selection { background: var(--accent-tint); color: var(--accent-ink); }
+
+  .mono {
+    font-family: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, ui-monospace, "Roboto Mono", monospace;
+  }
+  .display {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, ui-serif, serif;
+  }
+
+  a { color: var(--accent-ink); }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 30px 16px 40px 24px;
+    border-right: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-mark {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+  .brand-title { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 12px; color: var(--text-faint); }
+
+  .navgroup { margin-bottom: 4px; }
+  .navgroup-label {
+    display: block;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    padding: 12px 8px 5px;
+  }
+  .navlist { list-style: none; margin: 0; padding: 0; }
+  .navlist a {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    padding: 5px 8px;
+    border-radius: var(--radius);
+    font-size: 13.5px;
+    color: var(--text-dim);
+    text-decoration: none;
+    line-height: 1.4;
+  }
+  .navlist a .num { font-family: "JetBrains Mono", Consolas, monospace; font-size: 10.5px; color: var(--text-faint); flex-shrink: 0; width: 1.5em; }
+  .navlist a:hover { background: var(--surface-2); color: var(--text); }
+  .navlist a.active { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+  .navlist a.active .num { color: var(--accent-ink); }
+  .navlist a.plain { padding-left: 8px; font-size: 13px; }
+
+  /* ---------- Main ---------- */
+  main { min-width: 0; padding: 42px 40px 120px; }
+  .page-header { max-width: 700px; margin-bottom: 40px; }
+  .eyebrow {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 12px;
+  }
+  h1.display { font-size: 32px; font-weight: 600; margin: 0 0 12px; letter-spacing: -0.01em; text-wrap: balance; }
+  .page-header p { color: var(--text-dim); margin: 0 0 10px; max-width: 62ch; }
+  .page-header .note {
+    font-size: 13.5px;
+    color: var(--text-faint);
+    border-left: 2px solid var(--border);
+    padding-left: 12px;
+    margin-top: 18px;
+    max-width: 60ch;
+  }
+
+  section.doc-section { max-width: 740px; margin-bottom: 54px; scroll-margin-top: 24px; }
+  section.doc-section > .sec-head { margin-bottom: 6px; }
+  .sec-head .sec-num { font-family: "JetBrains Mono", Consolas, monospace; color: var(--accent); font-size: 12.5px; }
+  .sec-head h2.display { font-size: 22px; font-weight: 600; margin: 3px 0 6px; letter-spacing: -0.005em; }
+  .sec-head .source { font-size: 12.5px; color: var(--text-faint); }
+  .sec-head .source code { background: none; padding: 0; }
+  .sec-intro { color: var(--text-dim); font-size: 14.5px; margin: 8px 0 0; max-width: 66ch; }
+
+  .callout {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 13.5px;
+    color: var(--text-dim);
+    margin: 16px 0 0;
+  }
+  .callout strong { color: var(--text); }
+  .callout.warn { border-left-color: var(--low); }
+
+  /* ---------- Endpoint entry (ledger style, not a rounded card) ---------- */
+  .endpoint {
+    border-top: 1px solid var(--border);
+    padding-top: 20px;
+    margin-top: 30px;
+  }
+  .endpoint-head { display: flex; align-items: baseline; gap: 11px; flex-wrap: wrap; }
+  .method {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 3px 7px;
+    border-radius: 3px;
+    line-height: 1.3;
+  }
+  .method.get { color: var(--get-fg); background: var(--get-bg); }
+  .method.post { color: var(--post-fg); background: var(--post-bg); }
+  .path {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .no-auth {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--text-faint);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 2px 9px;
+    white-space: nowrap;
+  }
+  .endpoint p.desc { margin: 10px 0 0; font-size: 14.5px; color: var(--text-dim); max-width: 64ch; }
+
+  /* ---------- Code blocks ---------- */
+  .snippet, .resp {
+    margin-top: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--surface-2);
+  }
+  .snippet-bar, .resp-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px 6px 12px;
+    background: var(--surface-3);
+    border-bottom: 1px solid var(--border);
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 11px;
+  }
+  .snippet-label { color: var(--text-faint); letter-spacing: 0.04em; text-transform: uppercase; }
+  .resp-bar .resp-status { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .resp-bar .resp-status.ok { color: var(--high); }
+  .resp-bar .resp-status.err { color: var(--err-fg); }
+  .resp-bar .resp-label { color: var(--text-faint); margin-left: 8px; }
+  .resp-bar .resp-left { display: flex; align-items: baseline; }
+
+  .copy-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: "Avenir Next", "Segoe UI", sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-dim);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 9px 3px 7px;
+    cursor: pointer;
+  }
+  .copy-btn:hover { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-tint); }
+  .copy-btn svg { width: 12px; height: 12px; flex-shrink: 0; }
+  .copy-btn.copied { color: var(--high); border-color: var(--high); }
+
+  pre { margin: 0; padding: 13px 16px; overflow-x: auto; }
+  pre code {
+    font-family: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, ui-monospace, monospace;
+    font-size: 12.6px;
+    line-height: 1.58;
+    color: var(--code-text);
+    white-space: pre;
+    tab-size: 2;
+    font-variant-numeric: tabular-nums;
+  }
+  .resp pre code { color: var(--text-dim); }
+
+  code.inline {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 0.87em;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 5px;
+  }
+
+  .export-line { margin-top: 10px; }
+  .divider { border: none; border-top: 1px solid var(--border); margin: 44px 0; }
+
+  table.field-table { width: 100%; border-collapse: collapse; font-size: 13.3px; margin-top: 10px; }
+  table.field-table th, table.field-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.field-table th { color: var(--text-faint); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  table.field-table td.field-name { font-family: "JetBrains Mono", Consolas, monospace; font-size: 12.6px; white-space: nowrap; }
+
+  .badge-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .conf-badge {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 20px;
+  }
+  .conf-badge.low { color: var(--low); background: var(--low-bg); }
+  .conf-badge.high { color: var(--high); background: var(--high-bg); }
+
+  footer.page-footer {
+    max-width: 740px;
+    margin-top: 60px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--text-faint);
+  }
+
+  @media (max-width: 880px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 28px 20px 100px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .copy-btn, .navlist a { transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
+  }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <nav class="sidebar" aria-label="API sections">
+    <div class="brand">
+      <span class="brand-mark">DBSage</span>
+      <span class="brand-title display">API Reference</span>
+      <span class="brand-sub">4 endpoints &middot; local &middot; no auth</span>
+    </div>
+
+    <div class="navgroup">
+      <a class="plain" href="#setup" style="display:block;padding:6px 8px;border-radius:4px;color:var(--text-dim);text-decoration:none;">Setup</a>
+    </div>
+
+    <div class="navgroup">
+      <span class="navgroup-label">Endpoints, in onboarding order</span>
+      <ul class="navlist">
+        <li><a href="#sec-1"><span class="num mono">01</span>Health check</a></li>
+        <li><a href="#sec-2"><span class="num mono">02</span>Ask</a></li>
+        <li><a href="#sec-3"><span class="num mono">03</span>Recommend</a></li>
+        <li><a href="#sec-4"><span class="num mono">04</span>Tutor session</a></li>
+      </ul>
+    </div>
+
+    <div class="navgroup">
+      <span class="navgroup-label">Not over HTTP</span>
+      <ul class="navlist">
+        <li><a href="#sec-5"><span class="num mono">&middot;</span>Sandbox practice</a></li>
+      </ul>
+    </div>
+
+    <div class="navgroup">
+      <span class="navgroup-label">Reference</span>
+      <ul class="navlist">
+        <li><a href="#errors"><span class="num mono">&middot;</span>Error shapes</a></li>
+        <li><a href="#confidence"><span class="num mono">&middot;</span>Confidence &amp; grounding</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main>
+    <header class="page-header">
+      <div class="eyebrow">HTTP API &middot; localhost:8000</div>
+      <h1 class="display">DBSage API reference</h1>
+      <p>DBSage answers, recommends, and teaches across PostgreSQL, MySQL, MongoDB, Redis, and Azure Cosmos DB &mdash; every claim grounded in retrieved documentation, or explicitly flagged as unverified. This page has a runnable <code class="inline">curl</code> command and real response shapes for every route the backend exposes.</p>
+      <p class="note">There is no login and no API key: this is a single-user, local-first tool by design (Section 3.2 NFR1&ndash;NFR5 of the project spec). Every command below assumes the backend is already running on your machine.</p>
+    </header>
+
+    <!-- ================= SETUP ================= -->
+    <section class="doc-section" id="setup">
+      <div class="sec-head">
+        <h2 class="display">Setup</h2>
+      </div>
+      <p class="sec-intro">Two processes, plus a one-time ingest. Base URL for every command on this page: <code class="inline">http://localhost:8000</code>.</p>
+
+      <div class="snippet">
+        <div class="snippet-bar"><span class="snippet-label">bash &middot; from the repo root</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+        <pre><code># One-time: pull the model and build the vector index
+ollama pull qwen2.5-coder:14b
+python -m backend.rag.ingest
+
+# Terminal 1 &mdash; Ollama serves the model (usually already running as a service)
+ollama serve
+
+# Terminal 2 &mdash; the API server
+python -m uvicorn backend.main:app --port 8000</code></pre>
+      </div>
+
+      <div class="snippet export-line">
+        <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+        <pre><code>export BASE=http://localhost:8000</code></pre>
+      </div>
+
+      <p class="sec-intro">This is Bash/Git&nbsp;Bash syntax (<code class="inline">export</code>, <code class="inline">\</code> line continuation) &mdash; on native PowerShell, swap <code class="inline">\</code> for a backtick and <code class="inline">export</code> for <code class="inline">$env:</code>.</p>
+
+      <div class="callout">Inference is CPU-only on the reference machine (24GB RAM, no GPU). A typical answer takes <strong>90&ndash;150 seconds</strong> to generate &mdash; that's the LLM, not the network. Every response below includes a <code class="inline">timings</code> or equivalent field so you can see exactly where the time went.</div>
+    </section>
+
+    <!-- ================= 1. HEALTH ================= -->
+    <section class="doc-section" id="sec-1">
+      <div class="sec-head">
+        <span class="sec-num mono">01</span>
+        <h2 class="display">Health check</h2>
+        <div class="source">Source: <code class="inline">backend/main.py</code></div>
+      </div>
+      <p class="sec-intro">Confirms the server is up. Doesn't touch Ollama, Chroma, or the caches &mdash; a 200 here means the process is alive, not that generation will succeed.</p>
+
+      <div class="endpoint">
+        <div class="endpoint-head"><span class="method get">GET</span><span class="path mono">/health</span><span class="no-auth">no auth</span></div>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s $BASE/health</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">application/json</span></span></div>
+          <pre><code>{ "status": "ok" }</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 2. ASK ================= -->
+    <section class="doc-section" id="sec-2">
+      <div class="sec-head">
+        <span class="sec-num mono">02</span>
+        <h2 class="display">Ask &mdash; grounded Q&amp;A</h2>
+        <div class="source">Source: <code class="inline">backend/main.py</code>, <code class="inline">backend/rag/retrieve.py</code></div>
+      </div>
+      <p class="sec-intro">Retrieves relevant chunks, checks the semantic cache, assembles the Section 7 prompt, and asks the model. If nothing relevant was retrieved, the backend &mdash; not the model &mdash; forces the answer to end <code class="inline">Confidence: Low</code>. See <a href="#confidence">Confidence &amp; grounding</a> for why that guardrail exists.</p>
+
+      <div class="endpoint">
+        <div class="endpoint-head"><span class="method post">POST</span><span class="path mono">/ask</span><span class="no-auth">no auth</span></div>
+        <p class="desc">The only required field is <code class="inline">question</code>. Naming exactly one database in the question (&ldquo;in Postgres&rdquo;, &ldquo;in Redis&rdquo;&hellip;) narrows retrieval to that database only; naming two, or none, leaves retrieval unfiltered.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s -X POST $BASE/ask \
+  -H "Content-Type: application/json" \
+  -d '{ "question": "How does MVCC work in Postgres?" }'</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">grounded &mdash; a matching chunk was retrieved</span></span></div>
+          <pre><code>{
+  "answer": "Database: PostgreSQL\nVersion: 17\n\nSummary: PostgreSQL uses Multi-Version Concurrency Control (MVCC) to manage concurrent transactions by maintaining multiple versions of data...\n\nDetailed Explanation: ...\n\nConfidence: High | Basis: directly covered in retrieved docs",
+  "context_used": true,
+  "rule2_enforced": false,
+  "cache_hit": false,
+  "cache_similarity": null,
+  "timings": { "retrieval_ms": 77.2, "llm_ms": 118430.5 },
+  "sources": [
+    { "id": "postgres/17/mvcc#000", "source": "postgres/17/mvcc.md", "heading": "(intro)", "distance": 0.3802 },
+    { "id": "postgres/17/mvcc#001", "source": "postgres/17/mvcc.md", "heading": "What MVCC is", "distance": 0.4249 }
+  ]
+}</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">ungrounded &mdash; nothing relevant in the knowledge base</span></span></div>
+          <pre><code>{
+  "answer": "...\n\nConfidence: Low\nBasis: no documentation retrieved, unverified",
+  "context_used": false,
+  "rule2_enforced": true,
+  "cache_hit": false,
+  "cache_similarity": null,
+  "timings": { "retrieval_ms": 68.4, "llm_ms": 81920.1 },
+  "sources": []
+}</code></pre>
+        </div>
+        <div class="callout"><code class="inline">rule2_enforced: true</code> means the backend rewrote the model's own confidence line &mdash; qwen2.5-coder:14b sometimes cites &ldquo;official documentation&rdquo; from memory even with zero retrieved context, so this is corrected in code, not left to the prompt. See <a href="#confidence">Confidence &amp; grounding</a>.</div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">repeat / near-duplicate question &mdash; served from cache</span></span></div>
+          <pre><code>{
+  "cache_hit": true,
+  "cache_similarity": 0.9342,
+  "timings": { "retrieval_ms": 21.7, "llm_ms": 96110.3 },
+  "...": "answer, sources unchanged from the cached retrieval"
+}</code></pre>
+        </div>
+        <p class="desc">The cache only skips the vector search (retrieval_ms drops from ~70&ndash;8000ms to ~20ms) &mdash; the LLM call always runs fresh. Threshold is cosine similarity &ge;&nbsp;0.92 between the new question's embedding and a previously-asked one.</p>
+      </div>
+    </section>
+
+    <!-- ================= 3. RECOMMEND ================= -->
+    <section class="doc-section" id="sec-3">
+      <div class="sec-head">
+        <span class="sec-num mono">03</span>
+        <h2 class="display">Recommend &mdash; database recommendation</h2>
+        <div class="source">Source: <code class="inline">backend/main.py</code>, <code class="inline">backend/decision_engine/rubric.py</code>, <code class="inline">repo_scanner.py</code></div>
+      </div>
+      <p class="sec-intro">Five inputs are required before any recommendation is generated: <code class="inline">data_shape</code>, <code class="inline">access_patterns</code>, <code class="inline">scale</code>, <code class="inline">consistency</code>, <code class="inline">stack_constraints</code>. Missing ones are asked for in code, deterministically &mdash; the model is never called until every field is present, so it can't guess silently.</p>
+
+      <table class="field-table">
+        <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+        <tr><td class="field-name">requirements</td><td>object</td><td>The five keys above, as free-text strings. Send only what you know &mdash; missing keys are reported back.</td></tr>
+        <tr><td class="field-name">notes</td><td>string, optional</td><td>Free-text context appended to the prompt, not fact-checked against requirements.</td></tr>
+        <tr><td class="field-name">repo_path</td><td>string, optional</td><td>A local folder to scan first (dependency manifests, ORM schemas, <code class="inline">docker-compose.yml</code>). Pre-fills <code class="inline">stack_constraints</code>/<code class="inline">data_shape</code> where it can. <code class="inline">.env</code> and credential-pattern files are never opened.</td></tr>
+      </table>
+
+      <div class="endpoint">
+        <div class="endpoint-head"><span class="method post">POST</span><span class="path mono">/recommend</span><span class="no-auth">no auth</span></div>
+        <p class="desc">Incomplete request &mdash; only two of five fields given.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s -X POST $BASE/recommend \
+  -H "Content-Type: application/json" \
+  -d '{
+    "requirements": {
+      "data_shape": "relational: ~10 entity types, customers/invoices/line items",
+      "scale": "5 GB now, ~50 GB in 2 years, low hundreds of req/s"
+    }
+  }'</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">status: need_input &mdash; no LLM call made</span></span></div>
+          <pre><code>{
+  "status": "need_input",
+  "missing": ["access_patterns", "consistency", "stack_constraints"],
+  "questions": {
+    "access_patterns": "What are the access patterns? (read/write ratio, and the kinds of queries: point lookups, complex joins, aggregations, search)",
+    "consistency": "What are the consistency requirements? (strong/ACID transactions vs tolerance for eventual consistency)",
+    "stack_constraints": "What are the team/stack constraints? (languages, existing infra, ops capacity, managed vs self-hosted preferences)"
+  },
+  "prefilled": {},
+  "known_signals": null
+}</code></pre>
+        </div>
+
+        <p class="desc" style="margin-top:22px;">Same call, with a <code class="inline">repo_path</code> and all five fields resolved &mdash; a full recommendation is generated.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s -X POST $BASE/recommend \
+  -H "Content-Type: application/json" \
+  -d '{
+    "requirements": {
+      "data_shape": "relational: ~10 entity types with foreign keys",
+      "access_patterns": "read-heavy ~80/20, point lookups by customer, monthly aggregation reports",
+      "scale": "5 GB now, ~50 GB in 2 years, low hundreds of req/s",
+      "consistency": "strong consistency required, multi-row ACID for invoice+payment updates",
+      "stack_constraints": "small Python/FastAPI team, knows SQL, self-hosted on one VM"
+    },
+    "repo_path": "/path/to/my-project"
+  }'</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">status: ok</span></span></div>
+          <pre><code>{
+  "status": "ok",
+  "answer": "Project Summary:\n...\n\nCandidate Databases:\n| Database | Consistency Fit | ... | Weighted Total (recomputed) |\n|---|---|---|---|\n| PostgreSQL | 10 | ... | 62 |\n| MongoDB | 7 | ... | 51 |\n\nRecommendation:\n**PostgreSQL** ...\n\nConfidence: High\nBasis: directly covered in retrieved docs",
+  "context_used": true,
+  "rule2_enforced": false,
+  "known_signals": {
+    "languages": ["Python"],
+    "existing_db_deps": ["Chroma (vector DB)"],
+    "orm_detected": null,
+    "entity_count": 0,
+    "relationship_hints": [],
+    "existing_infra": []
+  },
+  "score_enforcement": {
+    "status": "ok",
+    "recomputed_totals": { "PostgreSQL": "62", "MongoDB": "51" },
+    "model_totals": { "PostgreSQL": "85", "MongoDB": "70" },
+    "overridden": true,
+    "non_numeric_cells": []
+  },
+  "sources": [ "..." ]
+}</code></pre>
+        </div>
+        <div class="callout">The model's own arithmetic on the score table is never trusted: <code class="inline">score_enforcement</code> shows the weighted total recomputed in Python from the individual dimension scores, and <code class="inline">overridden: true</code> means the model's stated total (85) didn't match what its own scores actually summed to (62) &mdash; the table in <code class="inline">answer</code> reflects the corrected number, relabeled <code class="inline">(recomputed)</code>.</div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status err">400</span><span class="resp-label">bad repo_path</span></span></div>
+          <pre><code>{ "detail": "Not a directory: /path/to/my-project" }</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 4. TUTOR ================= -->
+    <section class="doc-section" id="sec-4">
+      <div class="sec-head">
+        <span class="sec-num mono">04</span>
+        <h2 class="display">Tutor session</h2>
+        <div class="source">Source: <code class="inline">backend/main.py</code>, <code class="inline">backend/tutor/session_state.py</code></div>
+      </div>
+      <p class="sec-intro">The only stateful endpoint. Progress (skill level, topics completed, current position) is stored per-session in SQLite and survives server restarts. The curriculum is fixed &mdash; 11 topics for <code class="inline">postgres</code>, 10 for <code class="inline">mongo</code> &mdash; and the same call shape both starts a session and continues one, distinguished by whether <code class="inline">session_id</code> is present.</p>
+
+      <table class="field-table">
+        <tr><th>Field</th><th>Required when</th><th>Effect</th></tr>
+        <tr><td class="field-name">db</td><td>starting (no <code class="inline">session_id</code>)</td><td><code class="inline">"postgres"</code> or <code class="inline">"mongo"</code></td></tr>
+        <tr><td class="field-name">skill_level</td><td>starting; optional after</td><td>Free text (e.g. <code class="inline">"beginner"</code>). Sending it on a later call re-calibrates the lesson depth mid-session.</td></tr>
+        <tr><td class="field-name">session_id</td><td>continuing</td><td>Returned from the first call, in <code class="inline">session.session_id</code>.</td></tr>
+        <tr><td class="field-name">message</td><td>never &mdash; optional always</td><td>Your question or reply for this turn. Joins the retrieval query, so naming a specific feature pulls the right chunk into context.</td></tr>
+        <tr><td class="field-name">advance</td><td>never &mdash; optional always</td><td><code class="inline">true</code> marks the current topic complete and moves to the next one before answering.</td></tr>
+      </table>
+
+      <div class="endpoint">
+        <div class="endpoint-head"><span class="method post">POST</span><span class="path mono">/tutor/session</span><span class="no-auth">no auth</span></div>
+        <p class="desc">Start a new session.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s -X POST $BASE/tutor/session \
+  -H "Content-Type: application/json" \
+  -d '{ "db": "postgres", "skill_level": "beginner" }'</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">status: ok &mdash; topic 1 of 11</span></span></div>
+          <pre><code>{
+  "status": "ok",
+  "session": {
+    "session_id": "47e3c1606ff0",
+    "db": "postgres",
+    "skill_level": "beginner",
+    "topic_index": 0,
+    "topics_completed": [],
+    "current_topic": "Installation & setup",
+    "next_topic": "CRUD basics",
+    "curriculum_length": 11
+  },
+  "answer": "Current Topic:\nInstallation & Setup\n\nPrerequisites:\n...\n\nPractice Question:\n...\n\nNext Topic: ...",
+  "context_used": false,
+  "rule2_enforced": true,
+  "sources": []
+}</code></pre>
+        </div>
+        <div class="snippet export-line">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>export SESSION_ID="47e3c1606ff0"</code></pre>
+        </div>
+
+        <p class="desc" style="margin-top:22px;">Advance to the next topic.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s -X POST $BASE/tutor/session \
+  -H "Content-Type: application/json" \
+  -d "{ \"session_id\": \"$SESSION_ID\", \"advance\": true }"</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">topic 2 of 11, grounded in crud.md</span></span></div>
+          <pre><code>{
+  "session": { "topic_index": 1, "topics_completed": ["Installation & setup"], "current_topic": "CRUD basics", "...": "..." },
+  "answer": "Current Topic:\nCRUD Basics\n\n...INSERT / UPDATE / DELETE examples from postgres/17/crud.md...",
+  "context_used": true,
+  "sources": [
+    { "id": "postgres/17/crud#000", "source": "postgres/17/crud.md", "heading": "(intro)", "distance": 0.2944 }
+  ]
+}</code></pre>
+        </div>
+
+        <p class="desc" style="margin-top:22px;">Ask a follow-up and change skill level mid-topic &mdash; both apply before the next answer is generated.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>curl -s -X POST $BASE/tutor/session \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"session_id\": \"$SESSION_ID\",
+    \"skill_level\": \"advanced\",
+    \"message\": \"I know SQL well &mdash; show me RETURNING, ON CONFLICT, and MERGE instead.\"
+  }"</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status err">404</span><span class="resp-label">unknown session_id</span></span></div>
+          <pre><code>{ "detail": "No session 'not-a-real-id'" }</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status err">400</span><span class="resp-label">starting without db + skill_level</span></span></div>
+          <pre><code>{ "detail": "Starting a session requires db (postgres|mongo) and skill_level." }</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-status ok">200</span><span class="resp-label">status: complete &mdash; curriculum exhausted</span></span></div>
+          <pre><code>{
+  "status": "complete",
+  "session": { "current_topic": null, "topics_completed": [ "...", "all 11 topics" ], "...": "..." },
+  "answer": "Curriculum complete — every topic has been covered. Start a new session to revisit a database from the beginning."
+}</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 5. CLI-ONLY ================= -->
+    <section class="doc-section" id="sec-5">
+      <div class="sec-head">
+        <span class="sec-num mono">&middot;</span>
+        <h2 class="display">Sandbox practice &mdash; not an HTTP endpoint</h2>
+        <div class="source">Source: <code class="inline">backend/sandbox/docker_manager.py</code>, <code class="inline">cli/dbsage.py</code></div>
+      </div>
+      <p class="sec-intro">There is no <code class="inline">POST /practice</code>. Spinning up a disposable database container is a local operation &mdash; it talks to the Docker daemon directly &mdash; so it only exists as a CLI command, which then calls <a href="#sec-2"><code class="inline">POST /ask</code></a> once, itself, to get an explanation of the query result.</p>
+      <div class="callout warn"><strong>Nothing to curl here.</strong> If you're scripting against DBSage's HTTP surface, this feature is out of reach &mdash; run it from a terminal with Docker Desktop up.</div>
+
+      <div class="endpoint">
+        <div class="endpoint-head"><span class="path mono" style="font-size:14px;">dbsage practice &lt;postgres|mongo&gt;</span></div>
+        <p class="desc">Seeds a throwaway <code class="inline">products</code> table/collection, runs a demo query (or <code class="inline">--query "..."</code> for your own), tears the container down in a <code class="inline">finally</code> block, and explains the result via <code class="inline">/ask</code>. Add <code class="inline">--no-explain</code> to skip that last call.</p>
+        <div class="snippet">
+          <div class="snippet-bar"><span class="snippet-label">bash</span><button class="copy-btn" type="button"><svg viewBox="0 0 16 16" fill="none"><rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 10.5V3.8A1.3 1.3 0 0 1 4.8 2.5h6.7" stroke="currentColor" stroke-width="1.3"/></svg>Copy</button></div>
+          <pre><code>dbsage practice postgres \
+  --query "SELECT name, price FROM products WHERE price > 2 ORDER BY price DESC;"</code></pre>
+        </div>
+        <div class="resp">
+          <div class="resp-bar"><span class="resp-left"><span class="resp-label">terminal output, not JSON</span></span></div>
+          <pre><code>Spinning up a disposable postgres sandbox...
+Container dbsage-sandbox-12f934ac (postgres:17) &mdash; seeded, queried, torn down.
+
+Query:
+  SELECT name, price FROM products WHERE price > 2 ORDER BY price DESC;
+Result:
+ name   | price
+--------+-------
+ Cheese |  9.99
+ Milk   |  2.99
+(2 rows)
+
+Explanation (via /ask):
+...</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ERRORS ================= -->
+    <section class="doc-section" id="errors">
+      <div class="sec-head">
+        <h2 class="display">Error response shapes</h2>
+      </div>
+      <p class="sec-intro">One shape, everywhere. Every error DBSage raises deliberately &mdash; a missing repo path, an unknown tutor session, missing required fields &mdash; is a FastAPI <code class="inline">HTTPException</code> with a plain-string <code class="inline">detail</code>:</p>
+      <div class="resp">
+        <div class="resp-bar"><span class="resp-left"><span class="resp-status err">4xx</span><span class="resp-label">application/json</span></span></div>
+        <pre><code>{ "detail": "human-readable explanation of what went wrong" }</code></pre>
+      </div>
+      <p class="sec-intro" style="margin-top:18px;">Sending malformed JSON, or omitting a field with no default (like <code class="inline">question</code> on <code class="inline">/ask</code>), gets FastAPI's standard Pydantic validation shape instead &mdash; a <code class="inline">422</code>, not a <code class="inline">400</code>:</p>
+      <div class="resp">
+        <div class="resp-bar"><span class="resp-left"><span class="resp-status err">422</span><span class="resp-label">application/json</span></span></div>
+        <pre><code>{
+  "detail": [
+    { "type": "missing", "loc": ["body", "question"], "msg": "Field required", "input": {} }
+  ]
+}</code></pre>
+      </div>
+    </section>
+
+    <!-- ================= CONFIDENCE ================= -->
+    <section class="doc-section" id="confidence">
+      <div class="sec-head">
+        <h2 class="display">Confidence &amp; grounding</h2>
+      </div>
+      <p class="sec-intro">Every substantive answer from <code class="inline">/ask</code>, <code class="inline">/recommend</code>, and <code class="inline">/tutor/session</code> ends with a confidence line. Two fields in the response tell you whether to trust it as-is:</p>
+      <div class="badge-row">
+        <span class="conf-badge high">context_used: true</span>
+        <span class="conf-badge low">context_used: false</span>
+      </div>
+      <p class="sec-intro" style="margin-top:14px;"><code class="inline">context_used: false</code> means nothing in the knowledge base cleared the relevance threshold &mdash; the answer is the model's own recollection, not a cited source, and <code class="inline">rule2_enforced</code> tells you whether the model already said so on its own (<code class="inline">false</code>) or the backend had to correct an overconfident answer into an honest one (<code class="inline">true</code>). Both cases still return <code class="inline">Confidence: Low</code>; the field just tells you which one happened.</p>
+    </section>
+
+    <footer class="page-footer">
+      DBSage &middot; generated reference for the local backend &middot; base URL <code class="inline">http://localhost:8000</code> &middot; see <code class="inline">PROJECT.md</code> for the full spec
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  function wireCopyButtons() {
+    document.querySelectorAll(".copy-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var block = btn.closest(".snippet");
+        if (!block) return;
+        var code = block.querySelector("pre code");
+        if (!code) return;
+        var text = code.textContent;
+
+        var origHTML = btn.innerHTML;
+        var reset = function () {
+          btn.classList.remove("copied");
+          btn.innerHTML = origHTML;
+        };
+        var onCopied = function () {
+          btn.classList.add("copied");
+          btn.innerHTML =
+            '<svg viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3 3 7-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Copied';
+          window.clearTimeout(btn._resetTimer);
+          btn._resetTimer = window.setTimeout(reset, 1600);
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(onCopied, function () {
+            fallbackCopy(text);
+            onCopied();
+          });
+        } else {
+          fallbackCopy(text);
+          onCopied();
+        }
+      });
+    });
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  function wireActiveNav() {
+    var sections = Array.prototype.slice.call(document.querySelectorAll("section.doc-section[id]"));
+    var links = {};
+    document.querySelectorAll(".navlist a").forEach(function (a) {
+      links[a.getAttribute("href").slice(1)] = a;
+    });
+    if (!("IntersectionObserver" in window) || sections.length === 0) return;
+
+    var current = null;
+    var observer = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            var id = entry.target.id;
+            if (links[id] && id !== current) {
+              if (current && links[current]) links[current].classList.remove("active");
+              links[id].classList.add("active");
+              current = id;
+            }
+          }
+        });
+      },
+      { rootMargin: "-10% 0px -75% 0px", threshold: 0 }
+    );
+    sections.forEach(function (s) { observer.observe(s); });
+  }
+
+  wireCopyButtons();
+  wireActiveNav();
+})();
+</script>
+</body>
+</html>
