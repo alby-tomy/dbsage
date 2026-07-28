@@ -4,6 +4,11 @@ Source: https://dev.mysql.com/doc/refman/8.4/en/optimization-indexes.html and
 https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html
 Applies to: MySQL 8.4 (InnoDB storage engine)
 
+InnoDB, the default MySQL storage engine since 5.5, supports B-tree, FULLTEXT
+(natively since 5.6 — not a MyISAM-only feature in current MySQL), spatial
+(R-tree, since 5.7), and multi-valued indexes. See innodb-locking.md for
+InnoDB's transaction/locking model.
+
 ## The clustered index — InnoDB's defining difference
 
 Every InnoDB table is stored *as* a B-tree ordered by its primary key: the

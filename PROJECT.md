@@ -469,12 +469,21 @@ with no basis in retrieved context. Same failure shape as the two material
 errors above (confident, specific, unsupported) but lower stakes since it's
 incidental trivia rather than core guidance. Logged, not chased.
 
-**Baseline v4 is the canonical reference going forward** (`backend/eval/baseline_v4.md`,
+**Baseline v4 remains the canonical reference** (`backend/eval/baseline_v4.md`,
 superseding v3; v1-v3 preserved as historical A/B references, not deleted).
 Entry-level correctness: 96.1% human-adjusted (92.2% raw) — both corrected from
 the automated report's inflated 98.0%/94.1% after human review caught a scoring
 false-positive (see Eval Methodology Lessons below). Both corrected numbers are
 at or above v3, and the regression check on all 45 pre-existing entries is clean.
+
+**v5 (CosmosDB) is NOT promoted to canonical — first hard mid-phase gate in this
+project.** v5 regressed even on its 51 pre-existing entries with zero content
+changes to them (90.2% raw / 94.1% human-adjusted, down from v4's 92.2%/96.1%),
+which is structurally different from every prior addition — MySQL and Redis both
+held or improved on pre-existing entries. Three new structural findings (below)
+must be fixed and confirmed via a `baseline_v6.md` re-run before a 6th DB is
+added or v5/v6 is considered for canonical status. This is the same discipline
+as the Phase 6→7 gate, applied mid-phase for the first time.
 
 ### Two distinct failure categories — treat them differently (established across Phases 3-10)
 
@@ -493,13 +502,11 @@ via engineering, not prompt tuning alone:
 4. `my-innodb-001`'s false "InnoDB does not support full-text indexes natively"
    claim (Phase 10) — the FULLTEXT-bearing chunk didn't make the top-4 for that
    question's phrasing, so the model filled the gap from incorrect training
-   memory (backwards from the KB's own content). **Still unfixed as of v4**
-   (confirmed verbatim recurrence on manual re-read) — the automated scorer
-   stopped flagging it in v4 only because the regenerated answer happened to
-   contain an unrelated word that coincidentally satisfied the keyword check,
-   not because it was resolved. See Eval Methodology Lessons below. Remains a
-   candidate for the same kind of targeted retrieval-tuning pass `pg-crud-002`
-   received before Phase 7.
+   memory (backwards from the KB's own content). Reproduced byte-identical
+   across v3, v4, AND v5 (confirmed via the mandatory-four-entry manual re-read
+   in v5) — **three straight runs of stable reproduction promotes this from
+   "flagged, tracked" to "confirmed bug requiring an actual fix,"** not
+   indefinite deferral. Required before a 6th DB addition (v6 gate).
 
 **When a new fabrication is found, check Category A first:** was the right
 documentation chunk actually retrieved and in context? If not, the fix is a
@@ -588,6 +595,8 @@ coverage-stability and manual re-reads instead).
 
 
 
+### Phase 10, MySQL addition — findings
+
 **Version chosen: MySQL 8.4 LTS**, not the newer 9.7 release, because source
 content can be verified against the official 8.4 manual while 9.7-specific
 changes post-date available knowledge — labeling 8.4-era facts as 9.7 would
@@ -623,6 +632,69 @@ single-DB or low-overlap addition's testing.
 carried into v3 byte-identical (0 source-list changes, 0 coverage regressions) —
 confirms adding a third, syntactically-close DB did not degrade the first two.
 Entry-level correctness on the original subset stayed exactly 92.6%, matching v2.
+
+### Phase 10, CosmosDB addition — findings (v5, first mid-phase gate)
+
+**Version/surface decision:** CosmosDB has no customer-facing server version to
+pin. Documented the API surface (Azure Cosmos DB for NoSQL, the native API) as
+the meaningful axis instead — the right generalization of the version-
+conservatism principle for a DB that doesn't version the way the others do.
+
+**This addition regressed pre-existing entries for the first time in the
+project.** MySQL and Redis both held or improved on prior entries; CosmosDB's
+addition dropped the pre-existing-51-only subset from 92.2%/96.1% (v4) to
+90.2%/94.1% (v5, CosmosDB's own new entries excluded from that count). Three
+distinct structural causes, not model unreliability:
+
+**1. Rule 2 enforcement gap — a deeper version of the Phase 3 problem, not a new
+category.** `enforce_rule2()` only ever checked *whether* context was retrieved,
+never *whether the retrieved context matches the database asked about*. With
+only 2-4 DBs, an off-KB question mostly retrieved nothing, correctly triggering
+Low/unverified. At 5 DBs, an off-KB question (DynamoDB, Cassandra) can now
+retrieve real content from the *wrong* database — passing the "was anything
+retrieved" check while completely failing actual grounding. Confirmed: 3 off-KB
+leaks in v5 (CosmosDB RU content into a DynamoDB question, CosmosDB partitioning
+into two Cassandra questions); 2 of 3 self-disclosed the mismatch, 1 answered
+entirely about the wrong database at High confidence with no disclosure.
+**Fix required:** extend the enforcement check to compare retrieved-chunk `db`
+metadata against the database named in the question (reuse `detect_db_filter()`'s
+name-detection), forcing Low/unverified on any mismatch regardless of whether
+`context_used` is technically true.
+
+**2. Comparison-query retrieval does not scale with KB size — the most
+structurally important finding of Phase 10.** `redis-syn-001` (stable, unchanged
+content, passing since v2) dropped from 100% to 67% coverage in v5 purely
+because CosmosDB's new TTL content became semantically dense enough to crowd
+MongoDB's chunks out of the unfiltered top-4 for that 2-DB comparison query.
+`detect_db_filter()` only filters single-DB-named questions to that DB; 2-DB
+comparison questions are deliberately left unfiltered so both sides can surface
+— which implicitly assumed the KB would stay small enough for both to naturally
+rank in a global top-4. That assumption is now proven false, and will degrade
+further with every future DB added. **Fix required:** for queries naming exactly
+2 known databases, retrieve top-k separately per named DB and combine, instead
+of one global top-k across the whole KB. This is a permanent retrieval-pipeline
+requirement going forward, not a one-off patch — the same status as
+`detect_db_filter()` itself.
+
+**3. `cosmos-ru-002` — a new fabrication requiring the standing Category A check
+before classification.** A 100%-keyword-scored, previously-unflagged entry
+illustrates Cosmos throughput modes with an invented `CREATE CONTAINER ... WITH (...)`
+SQL DDL statement — Cosmos DB has no data-plane DDL for container creation at
+all. Must confirm whether `request-units.md`'s real throughput-mode content was
+actually retrieved and in context before this is classified Category A
+(fixable, same as `pg-crud-002`) or Category B (new confirmed instance).
+
+**`my-innodb-001` reproduced a third straight run (v3, v4, v5) via the mandatory
+four-entry re-read — promoted from "flagged, tracked" to "confirmed bug requiring
+an actual fix,"** required before this gate clears (see updated Category A entry
+above).
+
+**Gate status: v5 is not canonical.** All of the above must be fixed and
+confirmed via `baseline_v6.md` before a 6th database is added. This is the
+project's first mid-phase gate (previously gates only occurred between phases,
+e.g. Phase 6→7) — warranted here because the regression traces to structural
+retrieval-pipeline limits that would compound with every subsequent DB addition
+if left unaddressed, not to this addition's content quality.
 
 ---
 

@@ -76,7 +76,70 @@ manual reads) is required instead. (2) Validate future paraphrase pairs with
 single-item `encode([text])` calls, not batched `encode([a, b])` — batching
 inflated a real pair's similarity from 0.9154 (live) to 0.9920 (offline),
 enough to make it clear the 0.92 cache threshold in validation but miss it
-at runtime. Next: CosmosDB.
+at runtime.
+
+Phase 10 also adds Azure Cosmos DB for NoSQL (`knowledge_base/cosmosdb/
+nosql/`: data-model-partitioning, consistency-levels, crud, request-units —
+RU-based per-request costing is the architecture-contrast doc, since no
+other DB in this KB meters individual operations in a normalized unit that
+directly determines both cost and whether the next request succeeds; Cosmos
+has no customer-facing version number, so the API surface (NoSQL, not
+MongoDB/Cassandra/Gremlin/Table) is documented as the meaningful "version"
+instead). Baseline: `baseline_v5.md` (71 entries) — **the first DB addition
+that measurably degraded correctness**, unlike MySQL/Redis: corrected
+entry-level correctness dropped to 84.1% raw / 92.1% adjusted (from v4's
+92.2%/96.1%), and even restricted to only the 51 pre-existing entries
+(CosmosDB's own content excluded entirely) it still dipped to 90.2%/94.1%.
+Two confirmed causes: (1) a fabricated `CREATE CONTAINER ... WITH (...)` SQL
+DDL syntax in `cosmos-ru-002` that doesn't exist in Cosmos DB at all — a
+Rule 6 violation on a 100%-keyword-scored answer; (2) `redis-syn-001` (a
+Redis-vs-MongoDB TTL comparison, unchanged since v2) regressed from 100% to
+67% coverage with zero Redis/Mongo content changes — CosmosDB's TTL content
+now crowds MongoDB's chunks out of the unfiltered top-4 for that 2-DB
+comparison query, and the answer still claims full grounding it no longer
+has. `detect_db_filter()` protects single-DB questions; two-DB comparison
+questions have no equivalent protection and will likely get worse with each
+future DB added — flagged as needing a structural fix (guarantee at least
+one chunk per named DB) before the next addition, not further deferral.
+Also: `my-innodb-001`'s known fabrication reproduced identically for a third
+straight run, upgrading it from "tracked" to "confirmed stable, needs an
+actual fix." Three off-KB leaks found (CosmosDB content answering DynamoDB/
+Cassandra questions) — two of three self-disclosed the mismatch and dropped
+confidence correctly, one didn't; all three were invisible to the eval
+script's own `rule2_api_rate` metric, which only checks entries with zero
+retrieved context, not wrong-database context.
+
+All four v5 findings fixed and re-verified — `baseline_v6.md` (71 entries).
+(1) `needs_rule2_enforcement()` in `main.py`: forces Low/unverified when the
+question names a database (in-KB or not — `OUT_OF_KB_DB_PATTERNS` covers
+DynamoDB/Cassandra/Neo4j/Oracle/SQL Server/Pinecone/Weaviate/Milvus/pgvector,
+everything the persona claims expertise in but hasn't ingested) that none of
+the retrieved chunks are actually from, even when `context_used` is true. All
+3 leaks now correctly end at Low confidence. (2) `retrieve_and_select()` +
+`select_chunks_multi_db()`: when exactly two known DBs are named, each is
+retrieved and filtered independently and gets an equal share of the context
+budget, instead of one global unfiltered ranking. `redis-syn-001` back to
+100%. Side effect worth a future decision: this also correctly re-routed
+`cosmos-ttl-001` (which also names two DBs) and revealed its v5 "100%" score
+was itself ungrounded on the MongoDB side — the fix surfaced a pre-existing
+problem rather than causing a new one, but the rigid equal split cost some
+depth on the richer side; a minimum-1-per-DB (not equal-split) allocation is
+the recommended refinement, not yet implemented. (3) `cosmos-ru-002`
+confirmed Category B (the target chunk ranks #1, fully in context; the
+fabricated `CREATE CONTAINER ...` SQL DDL syntax persists byte-identical) —
+correctly reclassified, not a retrieval bug. (4) `my-innodb-001` resolved: the
+two highest-ranked chunks for this question were near-empty `(intro)` stubs
+carrying no real content; added substantive intro paragraphs to `indexing.md`
+and `innodb-locking.md`, including the FULLTEXT-since-5.6 fact, confirmed
+fixed live and in the full run.
+
+Corrected entry-level correctness: 87.3% raw / 93.7% adjusted (up from v5's
+84.1%/92.1%) — and the original pre-CosmosDB 51-entry set now scores 94.1%/
+98.0%, *higher than v4's own baseline on those same 51 entries* (92.2%/96.1%).
+One operational anomaly this run: two entries took 5.6 hours and 88 minutes
+respectively (vs. the normal 35-200s) for reasons unrelated to these fixes —
+likely serving-side resource contention, not investigated further; flagged in
+case it recurs. Next: Elasticsearch or a similar addition per Section 10.
 
 Known model limitation (2026-07-17): qwen2.5-coder:14b does not reliably honor
 Rule 2 on its own — for off-knowledge-base questions it answers from memory and

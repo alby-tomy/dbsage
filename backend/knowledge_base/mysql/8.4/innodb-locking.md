@@ -3,6 +3,19 @@
 Source: https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-transaction-model.html
 Applies to: MySQL 8.4 (InnoDB storage engine)
 
+## What the InnoDB storage engine is
+
+InnoDB has been the default MySQL storage engine since MySQL 5.5, and is the
+recommended engine for essentially all new tables. It is fully ACID-compliant,
+supports row-level locking (as opposed to MyISAM's table-level locking),
+foreign key constraints, and crash recovery via its own redo/undo log. As of
+MySQL 5.6+ (and so, throughout the entire 8.x line including 8.4), InnoDB also
+supports FULLTEXT indexes natively — this was a MyISAM-only feature in older
+MySQL versions (5.5 and earlier), but that limitation no longer applies and
+should not be cited as a current InnoDB limitation. InnoDB also supports
+spatial (R-tree) indexes since 5.7. See indexing.md for how InnoDB's
+clustered index works, and below for its locking and isolation model.
+
 ## How InnoDB concurrency differs from PostgreSQL's MVCC
 
 InnoDB combines multi-versioned consistent reads with a locking system that

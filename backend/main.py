@@ -80,14 +80,56 @@ DB_MENTION_PATTERNS = {
     "cosmosdb": re.compile(r"\b(cosmos ?db|azure cosmos)\b", re.IGNORECASE),
 }
 
+# Post-v5-baseline fix: DBSage's persona claims expertise across a much wider
+# set of databases than are actually ingested (see BASE_SYSTEM_PROMPT). A
+# question naming one of the NOT-YET-INGESTED ones (e.g. DynamoDB, Cassandra)
+# never matches DB_MENTION_PATTERNS, so detect_db_filter() returns None and
+# retrieval runs unfiltered — which is exactly how v5's three off-KB leaks
+# happened: CosmosDB's RU/partitioning content is semantically close enough
+# to DynamoDB/Cassandra concepts to pass the relevance cutoff and get
+# presented as grounded. This broader set is used ONLY for the Rule 2
+# mismatch check below — it must NOT feed detect_db_filter/retrieval, since
+# filtering retrieval to a DB with zero KB content would just (correctly)
+# return nothing, which is already handled; the gap was in the confidence
+# claim, not the retrieval call.
+OUT_OF_KB_DB_PATTERNS = {
+    "sqlserver": re.compile(r"\b(sql\s?server|mssql|t-sql)\b", re.IGNORECASE),
+    "oracle": re.compile(r"\boracle\b", re.IGNORECASE),
+    "dynamodb": re.compile(r"\bdynamodb\b", re.IGNORECASE),
+    "cassandra": re.compile(r"\bcassandra\b", re.IGNORECASE),
+    "neo4j": re.compile(r"\bneo4j\b", re.IGNORECASE),
+    "pgvector": re.compile(r"\bpgvector\b", re.IGNORECASE),
+    "pinecone": re.compile(r"\bpinecone\b", re.IGNORECASE),
+    "weaviate": re.compile(r"\bweaviate\b", re.IGNORECASE),
+    "milvus": re.compile(r"\bmilvus\b", re.IGNORECASE),
+}
+ALL_DB_MENTION_PATTERNS = {**DB_MENTION_PATTERNS, **OUT_OF_KB_DB_PATTERNS}
+
 
 def detect_db_filter(text: str) -> str | None:
+    """Single in-KB database named, for routing retrieval. Never matches
+    out-of-KB names (see OUT_OF_KB_DB_PATTERNS) — that's intentional; this
+    function decides what to filter retrieval BY, not what to check answers
+    AGAINST (see detect_named_db for that)."""
     mentioned = [db for db, pat in DB_MENTION_PATTERNS.items() if pat.search(text)]
     return mentioned[0] if len(mentioned) == 1 else None
 
 
+def detect_two_dbs(text: str) -> list[str] | None:
+    """Exactly two in-KB databases named — a comparison question."""
+    mentioned = [db for db, pat in DB_MENTION_PATTERNS.items() if pat.search(text)]
+    return mentioned if len(mentioned) == 2 else None
+
+
+def detect_named_db(text: str) -> str | None:
+    """Single database named, in-KB or not — used only to check whether the
+    retrieved chunks actually match what the question is about."""
+    mentioned = [db for db, pat in ALL_DB_MENTION_PATTERNS.items() if pat.search(text)]
+    return mentioned[0] if len(mentioned) == 1 else None
+
+
 def select_chunks(results: list[dict]) -> list[dict]:
-    """Relevance filter + single-chunk supplement (shared by /ask and /recommend)."""
+    """Relevance filter + single-chunk supplement (single-DB / unfiltered path)."""
     chunks = [c for c in results if c["distance"] <= RELEVANCE_MAX_DISTANCE][:TOP_K]
     if 0 < len(chunks) < MIN_CHUNKS:
         chunks += supplement_chunks(chunks, results)
@@ -106,6 +148,43 @@ def supplement_chunks(passing: list[dict], results: list[dict]) -> list[dict]:
     ]
     same_doc = [c for c in candidates if c["source"] == passing[0]["source"]]
     return (same_doc or candidates)[: MIN_CHUNKS - len(passing)]
+
+
+def select_chunks_multi_db(per_db_results: dict[str, list[dict]]) -> list[dict]:
+    """Balanced selection across exactly two named DBs (post-v5-baseline fix,
+    diagnosed from redis-syn-001): retrieving one global unfiltered top-k for
+    a comparison question lets a semantically-close third DB (e.g. CosmosDB's
+    TTL content) crowd a genuinely relevant DB (MongoDB's TTL index) out of
+    the ranking entirely as the KB grows. Each named DB is retrieved and
+    filtered independently, then each gets an equal share of TOP_K, so
+    neither side can be crowded out by the other or by anything else."""
+    per_db_budget = max(TOP_K // len(per_db_results), 1)
+    chunks = []
+    for results in per_db_results.values():
+        filtered = [c for c in results if c["distance"] <= RELEVANCE_MAX_DISTANCE]
+        chunks += filtered[:per_db_budget]
+    return chunks
+
+
+def retrieve_and_select(query: str, embedding=None) -> list[dict]:
+    """Shared retrieval + selection routing for /ask, /tutor/session, and
+    /recommend: single named DB -> filtered top-k; exactly two named DBs ->
+    balanced per-DB retrieval; otherwise -> unfiltered top-k."""
+    single_db = detect_db_filter(query)
+    if single_db:
+        results = retrieve(query, k=RETRIEVE_K, embedding=embedding, db=single_db)
+        return select_chunks(results)
+
+    two_dbs = detect_two_dbs(query)
+    if two_dbs:
+        per_db_results = {
+            db: retrieve(query, k=RETRIEVE_K, embedding=embedding, db=db)
+            for db in two_dbs
+        }
+        return select_chunks_multi_db(per_db_results)
+
+    results = retrieve(query, k=RETRIEVE_K, embedding=embedding)
+    return select_chunks(results)
 
 
 def format_chunks(chunks: list[dict]) -> str:
@@ -141,6 +220,27 @@ def enforce_rule2(answer: str) -> tuple[str, bool]:
     return f"{stripped}\n\n{UNGROUNDED_FOOTER}", True
 
 
+def needs_rule2_enforcement(question: str, chunks: list[dict]) -> bool:
+    """True when there's nothing to actually ground the answer in: either no
+    chunks at all, or the question names a specific database (in-KB or not)
+    that none of the retrieved chunks are actually from.
+
+    Post-v5-baseline fix: `context_used: true` used to be trusted as "the
+    answer is grounded," but v5 showed that's false when the question names
+    a database the retrieval merely found something *adjacent* to — e.g. a
+    DynamoDB question that only surfaced CosmosDB chunks (RU vs RCU are
+    similar enough to pass the relevance cutoff). Forces Low/unverified in
+    that case even though chunks is non-empty, since none of them are
+    actually about the database the question asked about.
+    """
+    if not chunks:
+        return True
+    named_db = detect_named_db(question)
+    if named_db is None:
+        return False
+    return named_db not in {c["db"] for c in chunks}
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -165,13 +265,7 @@ def ask(request: AskRequest) -> dict:
             cached["cached_query"],
         )
     else:
-        results = retrieve(
-            request.question,
-            k=RETRIEVE_K,
-            embedding=embedding,
-            db=detect_db_filter(request.question),
-        )
-        chunks = select_chunks(results)
+        chunks = retrieve_and_select(request.question, embedding=embedding)
         semantic_cache.store(
             request.question, embedding, [c["id"] for c in chunks]
         )
@@ -186,7 +280,7 @@ def ask(request: AskRequest) -> dict:
     llm_ms = round((time.perf_counter() - llm_start) * 1000, 1)
 
     rule2_enforced = False
-    if not chunks:
+    if needs_rule2_enforcement(request.question, chunks):
         answer, rule2_enforced = enforce_rule2(answer)
     return {
         "answer": answer,
@@ -244,9 +338,7 @@ def tutor_session(request: TutorRequest) -> dict:
     retrieval_query = f"{session['db']} {session['current_topic']}"
     if request.message:
         retrieval_query += f" {request.message[:300]}"
-    chunks = select_chunks(
-        retrieve(retrieval_query, k=RETRIEVE_K, db=detect_db_filter(retrieval_query))
-    )
+    chunks = retrieve_and_select(retrieval_query)
     context = format_chunks(chunks) if chunks else ""
     user_input = (
         request.message
@@ -260,7 +352,7 @@ def tutor_session(request: TutorRequest) -> dict:
     )
     answer = generate(prompt)
     rule2_enforced = False
-    if not chunks:
+    if needs_rule2_enforcement(retrieval_query, chunks):
         answer, rule2_enforced = enforce_rule2(answer)
     return {
         "status": "ok",
@@ -306,9 +398,7 @@ def recommend(request: RecommendRequest) -> dict:
     retrieval_query = " ".join(
         provided[field] for field in ("data_shape", "access_patterns", "consistency")
     )
-    chunks = select_chunks(
-        retrieve(retrieval_query, k=RETRIEVE_K, db=detect_db_filter(retrieval_query))
-    )
+    chunks = retrieve_and_select(retrieval_query)
     context = format_chunks(chunks) if chunks else ""
     prompt = build_prompt(
         user_input,
@@ -332,7 +422,7 @@ def recommend(request: RecommendRequest) -> dict:
         if retry_report["status"] == "ok":
             answer, score_report = retry_answer, retry_report
     rule2_enforced = False
-    if not chunks:
+    if needs_rule2_enforcement(retrieval_query, chunks):
         answer, rule2_enforced = enforce_rule2(answer)
     return {
         "status": "ok",
