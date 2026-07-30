@@ -1,0 +1,77 @@
+{
+  "current_canonical": "v6",
+  "baselines": [
+    {
+      "version": "v1",
+      "date": "2026-07-17",
+      "entries": 37,
+      "on_kb_entries": 27,
+      "dbs_covered": ["postgres", "mongo"],
+      "raw_pct": 88.9,
+      "adjusted_pct": 88.9,
+      "status": "historical",
+      "annotation": "Phase 6 baseline — pre-retrieval-fix reference (Postgres + MongoDB, 30-50 question eval set)",
+      "report_file": "baseline_v1.md"
+    },
+    {
+      "version": "v2",
+      "date": "2026-07-18",
+      "entries": 37,
+      "on_kb_entries": 27,
+      "dbs_covered": ["postgres", "mongo"],
+      "raw_pct": 92.6,
+      "adjusted_pct": 92.6,
+      "status": "historical",
+      "annotation": "Same-document min-2 retrieval supplement fix — cleared the 90% DoD gate",
+      "report_file": "baseline_v2.md"
+    },
+    {
+      "version": "v3",
+      "date": "2026-07-19",
+      "entries": 49,
+      "on_kb_entries": 39,
+      "dbs_covered": ["postgres", "mongo", "mysql"],
+      "raw_pct": 87.2,
+      "adjusted_pct": 92.3,
+      "status": "historical",
+      "annotation": "+MySQL 8.4 — pre-existing Postgres/Mongo entries held steady at 92.6%",
+      "report_file": "baseline_v3.md"
+    },
+    {
+      "version": "v4",
+      "date": "2026-07-20",
+      "entries": 59,
+      "on_kb_entries": 51,
+      "dbs_covered": ["postgres", "mongo", "mysql", "redis"],
+      "raw_pct": 92.2,
+      "adjusted_pct": 96.1,
+      "status": "historical",
+      "annotation": "+Redis 8.0 — was canonical until v6; automated report's 94.1%/98.0% corrected down after human review caught a scoring false-positive",
+      "report_file": "baseline_v4.md"
+    },
+    {
+      "version": "v5",
+      "date": "2026-07-22",
+      "entries": 71,
+      "on_kb_entries": 63,
+      "dbs_covered": ["postgres", "mongo", "mysql", "redis", "cosmosdb"],
+      "raw_pct": 84.1,
+      "adjusted_pct": 92.1,
+      "status": "gated",
+      "annotation": "+CosmosDB (NoSQL API) — regressed even the 51 pre-existing entries (90.2%/94.1%) for the first time; first mid-phase gate, NOT promoted to canonical",
+      "report_file": "baseline_v5.md"
+    },
+    {
+      "version": "v6",
+      "date": "2026-07-28",
+      "entries": 71,
+      "on_kb_entries": 63,
+      "dbs_covered": ["postgres", "mongo", "mysql", "redis", "cosmosdb"],
+      "raw_pct": 87.3,
+      "adjusted_pct": 93.7,
+      "status": "canonical",
+      "annotation": "4 structural fixes (Rule 2 DB-mismatch enforcement, balanced 2-DB retrieval, my-innodb-001 content fix, cosmos-ru-002 reclassified Category B) — gate cleared; pre-existing 51-entry subset now scores 98.0%/94.1%, higher than v4's own baseline on those same entries",
+      "report_file": "baseline_v6.md"
+    }
+  ]
+}

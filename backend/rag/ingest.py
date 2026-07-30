@@ -7,6 +7,8 @@ split further by paragraphs if a section exceeds MAX_CHUNK_CHARS. Each chunk is
 prefixed with the document title so it stays self-identifying after retrieval.
 """
 
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import chromadb
@@ -18,6 +20,9 @@ CHROMA_DIR = str(BACKEND_DIR / "chroma_db")
 COLLECTION_NAME = "dbsage_docs"
 EMBED_MODEL_NAME = "all-MiniLM-L6-v2"
 MAX_CHUNK_CHARS = 1800
+# Phase 12: Chroma itself has no collection-level "last updated" timestamp,
+# and GET /knowledge-base/stats needs one — written here, read there.
+INGEST_META_PATH = BACKEND_DIR / "knowledge_base_meta.json"
 
 _embedder = None
 
@@ -132,8 +137,31 @@ def ingest(reset: bool = True) -> dict[str, int]:
     collection.add(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
 
     counts: dict[str, int] = {}
+    versions: dict[str, set[str]] = {}
+    topics: dict[str, set[str]] = {}
     for meta in metadatas:
         counts[meta["db"]] = counts.get(meta["db"], 0) + 1
+        versions.setdefault(meta["db"], set()).add(meta["version"])
+        topics.setdefault(meta["db"], set()).add(meta["topic"])
+
+    INGEST_META_PATH.write_text(
+        json.dumps(
+            {
+                "last_ingested_at": datetime.now(timezone.utc).isoformat(),
+                "total_chunks": sum(counts.values()),
+                "per_db": {
+                    db: {
+                        "chunks": counts[db],
+                        "versions": sorted(versions[db]),
+                        "topics": sorted(topics[db]),
+                    }
+                    for db in counts
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     return counts
 
 

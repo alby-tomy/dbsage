@@ -3,4 +3,5 @@ __pycache__/
 backend/chroma_db/
 backend/semantic_cache.db
 backend/tutor_sessions.db
+backend/knowledge_base_meta.json
 .venv

@@ -10,8 +10,10 @@ context -> fully-dynamic user input, keeping the static prefix byte-identical
 per mode so provider prompt caching pays off after migration (Section 8).
 """
 
+import json
 import os
 import sys
+from collections.abc import Iterator
 
 import requests
 
@@ -214,6 +216,48 @@ def generate(prompt: str, temperature: float | None = None) -> str:
         ) from exc
     response.raise_for_status()
     return response.json()["response"].strip()
+
+
+def generate_stream(prompt: str, temperature: float | None = None) -> Iterator[str]:
+    """Streaming counterpart to generate() (Phase 12): yields response text
+    incrementally as Ollama produces it, instead of blocking for the full
+    60-140s generation. Used by POST /ask/stream; generate() is untouched and
+    still the interface every non-streaming caller (and the Section 9
+    migration point) uses.
+
+    Ollama's streaming response is newline-delimited JSON objects, each
+    carrying one incremental `response` fragment until a final object with
+    `"done": true`.
+    """
+    payload = {
+        "model": MODEL,
+        "prompt": prompt,
+        "stream": True,
+        "keep_alive": KEEP_ALIVE,
+        "options": {
+            "temperature": TEMPERATURE if temperature is None else temperature
+        },
+    }
+    try:
+        response = requests.post(
+            f"{OLLAMA_URL}/api/generate",
+            json=payload,
+            timeout=TIMEOUT_SECONDS,
+            stream=True,
+        )
+    except requests.ConnectionError as exc:
+        raise RuntimeError(
+            f"Cannot reach Ollama at {OLLAMA_URL} — is the Ollama server running?"
+        ) from exc
+    response.raise_for_status()
+    for line in response.iter_lines():
+        if not line:
+            continue
+        chunk = json.loads(line)
+        if chunk.get("response"):
+            yield chunk["response"]
+        if chunk.get("done"):
+            break
 
 
 if __name__ == "__main__":

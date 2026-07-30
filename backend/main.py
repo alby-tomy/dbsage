@@ -6,19 +6,24 @@ Section 10). The semantic cache is deliberately not wired in yet — Phase 5.
 Run from the repo root: python -m uvicorn backend.main:app --port 8000
 """
 
+import json
 import logging
 import re
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from backend.cache import semantic_cache
 from backend.decision_engine import rubric
 from backend.decision_engine.repo_scanner import scan_repo
-from backend.llm.client import build_prompt, generate
-from backend.rag.ingest import get_embedder
+from backend.llm.client import build_prompt, generate, generate_stream
+from backend.rag.ingest import INGEST_META_PATH, get_embedder
 from backend.rag.retrieve import get_chunks_by_ids, retrieve
+from backend.sandbox import docker_manager
 from backend.tutor import session_state
 
 logger = logging.getLogger("uvicorn.error")  # visible in uvicorn's output
@@ -241,18 +246,30 @@ def needs_rule2_enforcement(question: str, chunks: list[dict]) -> bool:
     return named_db not in {c["db"] for c in chunks}
 
 
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
+# Phase 12: structured project-history files the dashboard endpoints read.
+# eval_set.jsonl content is opinionated prose/scores decided by a human during
+# each baseline's review — these are the machine-readable index of that same
+# history, not derived automatically, and are updated by hand alongside each
+# new baseline_vN.md / incidents.json entry.
+EVAL_DIR = Path(__file__).resolve().parent / "eval"
+BASELINE_INDEX_PATH = EVAL_DIR / "baseline_index.json"
+INCIDENTS_PATH = EVAL_DIR / "incidents.json"
 
 
-@app.post("/ask")
-def ask(request: AskRequest) -> dict:
-    # Retrieval stage: embed once, check the semantic cache, fall back to
-    # vector search. The cache only skips the search — never the LLM call
-    # (Rule 2 compliance is phrasing-sensitive even with identical context).
+def _load_json(path: Path, default):
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _retrieve_with_cache(question: str) -> dict:
+    """Shared retrieval stage for /ask and /ask/stream: embed once, check the
+    semantic cache, fall back to vector search on a miss, log the hit/miss
+    event for the live cache-hit-rate stat. The cache only ever skips the
+    vector search — never the LLM call (Rule 2 compliance is phrasing-
+    sensitive even with identical context)."""
     retrieval_start = time.perf_counter()
-    embedding = get_embedder().encode([request.question])[0]
+    embedding = get_embedder().encode([question])[0]
     cached = semantic_cache.lookup(embedding)
     cache_similarity = None
     if cached is not None:
@@ -260,17 +277,37 @@ def ask(request: AskRequest) -> dict:
         cache_similarity = cached["similarity"]
         logger.info(
             "[semantic-cache] HIT sim=%s: %r ~ cached %r",
-            cached["similarity"],
-            request.question,
-            cached["cached_query"],
+            cached["similarity"], question, cached["cached_query"],
         )
     else:
-        chunks = retrieve_and_select(request.question, embedding=embedding)
-        semantic_cache.store(
-            request.question, embedding, [c["id"] for c in chunks]
-        )
-        logger.info("[semantic-cache] MISS: %r (stored)", request.question)
-    retrieval_ms = round((time.perf_counter() - retrieval_start) * 1000, 1)
+        chunks = retrieve_and_select(question, embedding=embedding)
+        semantic_cache.store(question, embedding, [c["id"] for c in chunks])
+        logger.info("[semantic-cache] MISS: %r (stored)", question)
+    semantic_cache.log_event(hit=cached is not None)
+    return {
+        "chunks": chunks,
+        "cache_hit": cached is not None,
+        "cache_similarity": cache_similarity,
+        "retrieval_ms": round((time.perf_counter() - retrieval_start) * 1000, 1),
+    }
+
+
+def _source_list(chunks: list[dict]) -> list[dict]:
+    return [
+        {key: c[key] for key in ("id", "source", "heading", "distance")}
+        for c in chunks
+    ]
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/ask")
+def ask(request: AskRequest) -> dict:
+    retrieval = _retrieve_with_cache(request.question)
+    chunks = retrieval["chunks"]
 
     # Empty context makes build_prompt inject NO_CONTEXT_MESSAGE (Rule 2).
     context = format_chunks(chunks) if chunks else ""
@@ -286,14 +323,79 @@ def ask(request: AskRequest) -> dict:
         "answer": answer,
         "context_used": bool(chunks),
         "rule2_enforced": rule2_enforced,
-        "cache_hit": cached is not None,
-        "cache_similarity": cache_similarity,
-        "timings": {"retrieval_ms": retrieval_ms, "llm_ms": llm_ms},
-        "sources": [
-            {key: c[key] for key in ("id", "source", "heading", "distance")}
-            for c in chunks
-        ],
+        "cache_hit": retrieval["cache_hit"],
+        "cache_similarity": retrieval["cache_similarity"],
+        "timings": {"retrieval_ms": retrieval["retrieval_ms"], "llm_ms": llm_ms},
+        "sources": _source_list(chunks),
     }
+
+
+@app.post("/ask/stream")
+def ask_stream(request: AskRequest) -> StreamingResponse:
+    """SSE variant of /ask (Phase 12, Section 10 layer 1). Event sequence:
+    `sources` (sent the instant retrieval finishes — milliseconds — so the
+    client can render citations before the first answer token, which takes
+    60-140s to start arriving), then one `token` event per generated text
+    fragment, then a final `done` event carrying the complete, Rule-2-
+    enforced answer and all response metadata. `done`'s `answer` is the
+    source of truth: if `rule2_enforced` is true there, the client must
+    replace whatever was streamed with `done.answer`, since Rule 2 can only
+    be checked against the *complete* generated text (see enforce_rule2)."""
+
+    def sse(event: str, data: dict) -> str:
+        return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+    def event_stream():
+        try:
+            retrieval = _retrieve_with_cache(request.question)
+        except Exception as exc:
+            yield sse("error", {"message": str(exc)})
+            return
+        chunks = retrieval["chunks"]
+
+        yield sse("sources", {
+            "context_used": bool(chunks),
+            "cache_hit": retrieval["cache_hit"],
+            "cache_similarity": retrieval["cache_similarity"],
+            "retrieval_ms": retrieval["retrieval_ms"],
+            "generation_started_at": datetime.now(timezone.utc).isoformat(),
+            "sources": _source_list(chunks),
+        })
+
+        context = format_chunks(chunks) if chunks else ""
+        prompt = build_prompt(request.question, retrieved_chunks=context, mode="qa")
+
+        llm_start = time.perf_counter()
+        pieces = []
+        try:
+            for piece in generate_stream(prompt):
+                pieces.append(piece)
+                yield sse("token", {"text": piece})
+        except Exception as exc:
+            yield sse("error", {"message": str(exc)})
+            return
+        llm_ms = round((time.perf_counter() - llm_start) * 1000, 1)
+
+        answer = "".join(pieces).strip()
+        rule2_enforced = False
+        if needs_rule2_enforcement(request.question, chunks):
+            answer, rule2_enforced = enforce_rule2(answer)
+
+        yield sse("done", {
+            "answer": answer,
+            "context_used": bool(chunks),
+            "rule2_enforced": rule2_enforced,
+            "cache_hit": retrieval["cache_hit"],
+            "cache_similarity": retrieval["cache_similarity"],
+            "timings": {"retrieval_ms": retrieval["retrieval_ms"], "llm_ms": llm_ms},
+            "sources": _source_list(chunks),
+        })
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/tutor/session")
@@ -436,3 +538,108 @@ def recommend(request: RecommendRequest) -> dict:
             for c in chunks
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 12: dashboard read endpoints. All are cheap/local (file reads, one
+# SQLite count query, an optional docker ps) — no LLM calls, no retrieval.
+# ---------------------------------------------------------------------------
+
+_DASHBOARD_CACHE_TTL_SECONDS = 60  # Section 10: short-TTL, read far more than it changes
+_dashboard_cache: dict = {"computed_at": 0.0, "body": None}
+
+
+def _paginate(items: list, page: int, page_size: int) -> dict:
+    page = max(page, 1)
+    page_size = max(1, min(page_size, 100))
+    start = (page - 1) * page_size
+    return {
+        "items": items[start : start + page_size],
+        "pagination": {
+            "page": page,
+            "page_size": page_size,
+            "total_items": len(items),
+            "total_pages": max(1, -(-len(items) // page_size)),
+        },
+    }
+
+
+@app.get("/dashboard/summary")
+def dashboard_summary() -> dict:
+    """One aggregated call for the whole dashboard overview page — the
+    frontend must never fan this out into 6+ separate requests (Section 10).
+    Cached server-side for _DASHBOARD_CACHE_TTL_SECONDS."""
+    now = time.monotonic()
+    if _dashboard_cache["body"] is not None and (
+        now - _dashboard_cache["computed_at"] < _DASHBOARD_CACHE_TTL_SECONDS
+    ):
+        return _dashboard_cache["body"]
+
+    kb_meta = _load_json(
+        INGEST_META_PATH, {"per_db": {}, "total_chunks": 0, "last_ingested_at": None}
+    )
+    baseline_data = _load_json(BASELINE_INDEX_PATH, {"baselines": [], "current_canonical": None})
+    incidents = _load_json(INCIDENTS_PATH, {"incidents": []})["incidents"]
+    canonical = next(
+        (b for b in baseline_data["baselines"] if b["version"] == baseline_data.get("current_canonical")),
+        None,
+    )
+    tutor = session_state.list_sessions(page=1, page_size=1)
+    sandbox = docker_manager.list_active_sessions()
+
+    body = {
+        "dbs_covered": {"count": len(kb_meta["per_db"]), "list": sorted(kb_meta["per_db"])},
+        "latest_eval": canonical,
+        "incidents": {
+            "category_a_open": sum(
+                1 for i in incidents if i["category"] == "A" and i["status"] != "fixed"
+            ),
+            "category_b_open": sum(
+                1 for i in incidents if i["category"] == "B" and i["status"] != "fixed"
+            ),
+        },
+        "cache": semantic_cache.stats(),
+        "tutor_sessions": {
+            "active": tutor["active_count"],
+            "total": tutor["pagination"]["total_items"],
+        },
+        "sandbox_sessions": {
+            "active": sandbox["active_count"],
+            "docker_available": sandbox["docker_available"],
+        },
+        "knowledge_base": {
+            "total_chunks": kb_meta["total_chunks"],
+            "last_ingested_at": kb_meta["last_ingested_at"],
+        },
+        "computed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _dashboard_cache["body"] = body
+    _dashboard_cache["computed_at"] = now
+    return body
+
+
+@app.get("/eval/history")
+def eval_history(page: int = 1, page_size: int = 20) -> dict:
+    """Baseline version list, newest first, with the annotated deltas
+    recorded in baseline_index.json (kept in sync with PROJECT.md Section 7
+    by hand — the human-reviewed findings are the source of truth, this is
+    the structured index of them)."""
+    data = _load_json(BASELINE_INDEX_PATH, {"baselines": [], "current_canonical": None})
+    newest_first = list(reversed(data["baselines"]))
+    result = _paginate(newest_first, page, page_size)
+    result["current_canonical"] = data.get("current_canonical")
+    return result
+
+
+@app.get("/knowledge-base/stats")
+def knowledge_base_stats() -> dict:
+    """Per-DB chunk counts, versions, and topics, plus when the KB was last
+    (re)ingested. Written by backend/rag/ingest.py on every ingest run."""
+    stats = _load_json(INGEST_META_PATH, None)
+    if stats is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge base has not been ingested yet — run "
+            "python -m backend.rag.ingest",
+        )
+    return stats

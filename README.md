@@ -9,8 +9,10 @@ validation phase (Ollama + Chroma + Docker sandbox, zero recurring cost).
 
 ## Status
 
-Phases 1-9 complete — all MVP Definition of Done items (PROJECT.md Section 2)
-are checked; Phase 10 (DB coverage expansion) is underway. `backend/llm/client.py`
+Phase 12 (web dashboard) backend layer complete and verified — see the entry
+at the end of this section. Phases 1-9 complete — all MVP Definition of Done
+items (PROJECT.md Section 2) are checked; Phase 10 (DB coverage expansion) is
+underway. `backend/llm/client.py`
 provides the single LLM interface (Ollama, `qwen2.5-coder:14b`, temperature 0),
 the RAG pipeline (`backend/rag/ingest.py` + `retrieve.py`) serves curated
 PostgreSQL 17 and MongoDB 8.0 docs from Chroma via all-MiniLM-L6-v2 embeddings,
@@ -139,7 +141,36 @@ Corrected entry-level correctness: 87.3% raw / 93.7% adjusted (up from v5's
 One operational anomaly this run: two entries took 5.6 hours and 88 minutes
 respectively (vs. the normal 35-200s) for reasons unrelated to these fixes —
 likely serving-side resource contention, not investigated further; flagged in
-case it recurs. Next: Elasticsearch or a similar addition per Section 10.
+case it recurs.
+
+**Phase 12 backend (web dashboard) — built and verified, frontend not started.**
+Four endpoints per PROJECT.md Section 10: `GET /dashboard/summary` (one
+aggregated call, 60s server-side TTL cache, confirmed working), `GET
+/eval/history` (paginated, newest-first, backed by a new hand-maintained
+`backend/eval/baseline_index.json` — real numbers verified against the actual
+`baseline_v1.md`-`v6.md` files), `GET /knowledge-base/stats` (per-DB chunk/
+version/topic counts + last-ingestion timestamp, written by `ingest.py` on
+every run into `backend/knowledge_base_meta.json`), and `POST /ask/stream`
+(SSE). Also added `backend/eval/incidents.json`, a structured Category A/B
+incident log (6 fixed Category A, 4 open-tracked Category B — matches
+PROJECT.md Section 7 exactly) backing the dashboard's incident-count cards,
+and live cache-hit-rate tracking (`semantic_cache.log_event()`/`stats()` —
+the existing cache table only ever recorded misses, so hit rate had no data
+source until now).
+
+`/ask/stream` verified live against real generation, not just unit-tested:
+sources arrive ~7s in, first token at ~82s (a 74s gap — sources genuinely
+render well before generation starts), 400 tokens streamed over 113s with
+distinct timestamps (real incremental streaming, not a buffered dump). The
+Rule 2 streaming design question — `enforce_rule2()` needs the *complete*
+answer text, which can't be corrected after tokens are already streamed to
+the client — resolved as: stream raw tokens live, but the closing `done`
+event always carries the complete, authoritative, possibly-corrected answer;
+client contract is "if `done.rule2_enforced` is true, replace the streamed
+text with `done.answer`." Verified both ways live, including the correction
+case (a Cassandra question that leaked CosmosDB content streamed the model's
+own wrong High-confidence claim, then `done.answer` correctly overrode it to
+Low/unverified).
 
 Known model limitation (2026-07-17): qwen2.5-coder:14b does not reliably honor
 Rule 2 on its own — for off-knowledge-base questions it answers from memory and

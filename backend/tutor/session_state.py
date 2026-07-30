@@ -125,6 +125,37 @@ def advance_session(session_id: str) -> dict:
     return get_session(session_id)
 
 
+def list_sessions(page: int = 1, page_size: int = 20) -> dict:
+    """Paginated session list, newest-updated first (Phase 12: backs both
+    GET /tutor/sessions and the dashboard's active-session count). "Active"
+    means the curriculum isn't complete yet (current_topic is not None)."""
+    with closing(_connect()) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM tutor_sessions").fetchone()[0]
+        rows = conn.execute(
+            "SELECT session_id, db, skill_level, topic_index, topics_completed "
+            "FROM tutor_sessions ORDER BY updated DESC LIMIT ? OFFSET ?",
+            (page_size, (page - 1) * page_size),
+        ).fetchall()
+    sessions = [_row_to_session(row) for row in rows]
+    with closing(_connect()) as conn:
+        all_progress = conn.execute(
+            "SELECT db, topic_index FROM tutor_sessions"
+        ).fetchall()
+    active = sum(
+        1 for db, idx in all_progress if idx < len(CURRICULA.get(db, []))
+    )
+    return {
+        "items": sessions,
+        "pagination": {
+            "page": page,
+            "page_size": page_size,
+            "total_items": total,
+            "total_pages": max(1, -(-total // page_size)),
+        },
+        "active_count": active,
+    }
+
+
 def learner_profile(session: dict) -> str:
     """Render session state for the tutor-mode {learner_profile} slot."""
     completed = (

@@ -1,0 +1,105 @@
+{
+  "incidents": [
+    {
+      "id": "rule2-violations",
+      "category": "A",
+      "title": "Rule 2 violations — confident citation without retrieved context",
+      "phase": "Phase 3",
+      "db": null,
+      "description": "qwen2.5-coder:14b cited \"official documentation\" at High confidence for off-KB questions with zero retrieved context, even at temperature 0.",
+      "status": "fixed",
+      "resolution": "Code-level enforce_rule2() in backend/main.py — strips any non-compliant confidence line when context_used is false and replaces it with Confidence: Low / Basis: no documentation retrieved, unverified."
+    },
+    {
+      "id": "pg-crud-002-merge-syntax",
+      "category": "A",
+      "title": "pg-crud-002 fabricated invalid per-branch MERGE RETURNING syntax",
+      "phase": "Phase 6",
+      "db": "postgres",
+      "description": "Only 1 chunk survived the original 0.58 relevance cutoff, starving context; the model invented invalid MERGE syntax to fill the gap.",
+      "status": "fixed",
+      "resolution": "Same-document min-2 retrieval supplement — when exactly one chunk passes the cutoff, top up to 2 from the same source document."
+    },
+    {
+      "id": "tutor-false-no-merge",
+      "category": "A",
+      "title": "Tutor mode claimed \"PostgreSQL does not have MERGE\"",
+      "phase": "Phase 8",
+      "db": "postgres",
+      "description": "Topic-only retrieval never pulled the MERGE chunk into context even when the learner explicitly asked about it.",
+      "status": "fixed",
+      "resolution": "Made tutor retrieval message-aware — the learner's actual message joins the retrieval query, not just the current topic name."
+    },
+    {
+      "id": "my-innodb-001-fulltext",
+      "category": "A",
+      "title": "my-innodb-001 claimed InnoDB does not support FULLTEXT indexes (backwards)",
+      "phase": "Phase 10",
+      "db": "mysql",
+      "description": "Reproduced byte-identical across v3, v4, and v5 (3 straight runs). Root cause: the two top-ranked chunks for this question were near-empty (intro) stubs with title/source metadata only, scoring well on lexical match while providing no real content.",
+      "status": "fixed",
+      "resolution": "Added substantive intro content, including the FULLTEXT-since-5.6 fact, to both indexing.md and innodb-locking.md. Confirmed fixed live and across the full v6 run."
+    },
+    {
+      "id": "rule2-db-mismatch-gap",
+      "category": "A",
+      "title": "Rule 2 enforcement only checked whether context existed, not whether it matched the asked-about DB",
+      "phase": "Phase 10 (v5)",
+      "db": "cosmosdb",
+      "description": "3 off-KB leaks: CosmosDB's Request Units / partitioning content answered DynamoDB and Cassandra questions at High confidence, since context_used was technically true.",
+      "status": "fixed",
+      "resolution": "needs_rule2_enforcement() + a broadened detect_named_db() (covers DBs the persona claims expertise in but hasn't ingested) forces Low/unverified on any DB mismatch, regardless of context_used."
+    },
+    {
+      "id": "comparison-query-retrieval-scaling",
+      "category": "A",
+      "title": "Comparison-query retrieval does not scale with KB size",
+      "phase": "Phase 10 (v5)",
+      "db": "redis",
+      "description": "redis-syn-001 (stable since v2) dropped from 100% to 67% coverage purely because CosmosDB's new content crowded MongoDB's chunks out of the unfiltered top-4 for a 2-DB comparison query.",
+      "status": "fixed",
+      "resolution": "select_chunks_multi_db() + retrieve_and_select() — when exactly 2 known DBs are named, each gets independent filtered retrieval and an equal context-budget share instead of one global ranking."
+    },
+    {
+      "id": "mg-txn-002-transaction-scope",
+      "category": "B",
+      "title": "mg-txn-002 falsely claims MongoDB transactions can't span databases",
+      "phase": "Phase 6",
+      "db": "mongo",
+      "description": "Correct, complete context was retrieved (confirmed via an identical-context paraphrase twin answering correctly) — the model still generated a wrong, over-confident claim.",
+      "status": "open-tracked",
+      "resolution": null,
+      "notes": "Not observed in v4, v5, or v6 runs — logged as \"not observed,\" not \"fixed,\" since nothing was deliberately changed that explains its absence. Recurrence should still be actively checked for."
+    },
+    {
+      "id": "pg-mvcc-001-snapshot-generalization",
+      "category": "B",
+      "title": "pg-mvcc-001 over-generalizes snapshot-at-transaction-start behavior",
+      "phase": "Phase 6",
+      "db": "postgres",
+      "description": "Implies a uniform snapshot timing rule; Read Committed actually snapshots per-statement, not per-transaction like Repeatable Read/Serializable. Minor, non-material.",
+      "status": "open-tracked",
+      "resolution": null
+    },
+    {
+      "id": "pg-crud-002-returning-trivia",
+      "category": "B",
+      "title": "pg-crud-002 states RETURNING was introduced in PostgreSQL 9.1 (actually 8.2)",
+      "phase": "Phase 6",
+      "db": "postgres",
+      "description": "Ungrounded specific historical trivia with no basis in retrieved context. Same failure shape as the two material Category B errors but lower stakes.",
+      "status": "open-tracked",
+      "resolution": null
+    },
+    {
+      "id": "cosmos-ru-002-fabricated-ddl",
+      "category": "B",
+      "title": "cosmos-ru-002 invents a CREATE CONTAINER ... WITH (...) SQL DDL statement",
+      "phase": "Phase 10 (v5/v6)",
+      "db": "cosmosdb",
+      "description": "Cosmos DB has no data-plane DDL for container creation at all (Portal/ARM/SDK/CLI only). The target chunk (\"Provisioning throughput\") ranks #1 at distance 0.24, fully in context — confirmed Category B via the standing Category-A-first check, not a retrieval gap.",
+      "status": "open-tracked",
+      "resolution": null
+    }
+  ]
+}

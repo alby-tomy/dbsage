@@ -57,8 +57,8 @@ The MVP is complete when all of the following are true:
       run a query, and tear it down — **Phase 9: leak-free on happy path, on
       error, and on hard-interrupt (label-sweep recovery on next session start)**
 - [x] Eval set shows the model's answers are correct on ≥90% of the verified set
-      — **96.1% human-adjusted (92.2% raw) achieved as of `baseline_v4.md` (now
-      4 DBs: Postgres/Mongo/MySQL/Redis), see Section 7 for details**
+      — **93.7% human-adjusted (87.3% raw) achieved as of `baseline_v6.md` (now
+      5 DBs: Postgres/Mongo/MySQL/Redis/CosmosDB), see Section 7 for details**
       (adjust threshold as needed, but this must be measured, not assumed)
 
 **MVP status: complete (Phases 0-9).** Every item above is checked against
@@ -696,6 +696,57 @@ e.g. Phase 6→7) — warranted here because the regression traces to structural
 retrieval-pipeline limits that would compound with every subsequent DB addition
 if left unaddressed, not to this addition's content quality.
 
+**Gate cleared — v6 is canonical** (`backend/eval/baseline_v6.md`, superseding
+v4; v5 preserved as the diagnostic run that exposed the three structural issues,
+not deleted). All four required fixes confirmed working live and across the full
+71-entry run:
+
+1. **Rule 2 mismatch enforcement** (`needs_rule2_enforcement()` + a broadened
+   `detect_named_db`, covering DBs the persona claims expertise in but hasn't
+   ingested — DynamoDB, Cassandra, Neo4j, Oracle, SQL Server, Pinecone, Weaviate,
+   Milvus, pgvector) — all 3 v5 leaks now correctly land at Low confidence.
+2. **Balanced two-DB retrieval** (`select_chunks_multi_db()` +
+   `retrieve_and_select()`) — when exactly 2 known DBs are named, each gets its
+   own filtered retrieval and equal context-budget share instead of one global
+   unfiltered ranking. `redis-syn-001`: 67% → 100%. Single-DB queries and
+   cache-hit paths confirmed unaffected.
+3. `cosmos-ru-002` — Category A checked first (chunk ranks #1 at distance 0.24,
+   fully in context), confirmed **Category B**, same tier as `mg-txn-002`/
+   `pg-mvcc-001`/`pg-crud-002`.
+4. `my-innodb-001` — **resolved.** Root cause was a new failure mechanism, not a
+   repeat of the cutoff/message-awareness pattern: the two top-ranked chunks
+   were near-empty `(intro)` stubs (title/source metadata only) that scored well
+   on lexical match while providing no substantive content, displacing the
+   actually-useful chunk and causing a training-memory fallback. **New standing
+   lesson: any chunk that's just a title/metadata stub is a latent trap for this
+   exact bug, wherever it exists in the KB — worth an occasional audit for
+   near-empty chunks across all DBs, the same "check the mechanism, not just the
+   outcome" discipline the `detect_db_filter()` gap already taught.** Fixed by
+   adding substantive content to both affected intro sections.
+
+**A secondary finding, surfaced by fix 2, not caused by it:** re-routing
+`cosmos-ttl-001` through the new balanced path revealed v5's "100%" score on
+that entry was itself ungrounded on the MongoDB side (zero Mongo chunks,
+accurate-but-unverified recalled facts happened to be correct) — another
+instance of the automated scorer's blind spots, this time hidden inside a
+passing score rather than a regression. **Open refinement, not yet implemented:**
+a rigid 50/50 split can cost depth on a DB with richer content than its
+comparison partner; minimum-1-per-DB instead of equal-split is the proposed next
+iteration — logged as a decision point for a future pass, not urgent.
+
+**Numbers:** 93.7% human-adjusted / 87.3% raw overall (71 entries, up from v5's
+92.1%/84.1%). Pre-existing 51-entry subset: 98.0%/94.1% — **higher than v4's own
+baseline on those same 51 entries (96.1%/92.2%)**, meaning the four fixes
+net-improved quality rather than merely stopping the v5 regression.
+
+**Operational note (unrelated to the fixes, logged in case it recurs):** the v6
+run took 9.5 hours vs. the normal ~140 minutes — two entries individually stalled
+at 5.6 hours and 88 minutes for reasons not investigated, possibly a local
+Ollama serving hiccup. Not diagnosed further since it didn't affect correctness,
+but worth a closer look if it happens again on a future run.
+
+**Clear to add a 6th database whenever ready** — no open gate conditions remain.
+
 ---
 
 ## 8. Caching Strategy
@@ -911,6 +962,92 @@ category and by DB, since that's the project's actual recurring theme
 UI code — don't default to generic component styling. React is the natural
 choice given the rest of the stack's Python/TypeScript-adjacent tooling, but
 this decision should be revisited at Phase 12 start, not locked in now.
+
+### Phase 12 architecture — three required layers (locked in before build starts)
+
+**1. Streaming is not optional — it's the central architectural requirement.**
+Local generation takes 60-140s per response (measured across 6 eval baselines).
+A non-streaming chat UI at this latency is effectively unusable. Required:
+- Backend: pipe Ollama's native `stream: true` support through FastAPI via
+  Server-Sent Events (SSE) — one-directional server→client token stream, no
+  WebSocket complexity needed for this use case.
+- Sequencing: retrieved sources must render before the first answer token
+  arrives (retrieval is milliseconds; generation is minutes) — this alone turns
+  a silent multi-minute wait into a wait where something has visibly already
+  happened.
+- A live elapsed-time indicator during generation, using DBSage's own measured
+  60-135s range as a realistic estimate — not a generic spinner with no
+  information content.
+
+**2. Trust visualization is the actual product differentiator, not a styling
+afterthought.** DBSage's core value proposition is honest uncertainty
+(confidence levels, the `[unverified]` flag, Category A/B tracking, the
+`(recomputed)`/`(unverified — model-stated)` score-table distinction) — these
+must be first-class, high-visual-weight UI elements, not text buried in a
+paragraph:
+- Confidence badge (High/Medium/Low), color-coded, always visible
+- The unverified/no-context flag needs the same visual prominence it has in the
+  CLI (bold, high-contrast) — this is the single most important trust signal
+  in the app
+- Source chips (expandable: DB/version/heading), not a citation text wall
+- Recommend mode's score table: visually distinct styling for `(recomputed)`
+  vs `(unverified — model-stated)` columns — the whole point of that
+  distinction (Section 7) is preventing trust in unverified math, so the UI
+  must not flatten it back into looking like clean data
+- Category A/B badges on the Eval Reports page (e.g. distinct icon/color per
+  category) so six-plus phases of findings are scannable
+
+**3. Backend API surface — new endpoints, kept minimal and purpose-built:**
+- `POST /ask/stream` — SSE variant of `/ask`
+- `GET /dashboard/summary` — **one aggregated endpoint**, assembled server-side;
+  the dashboard must not make 6+ separate calls for DB count, latest eval,
+  cache rate, etc. Cache this endpoint's response short-TTL (~60s) since it's
+  read far more often than the underlying data changes.
+- `GET /eval/history` — baseline version list with annotated deltas (e.g. "v3:
+  +MySQL", "v5: CosmosDB regression, gated", "v6: gate cleared") pulled from
+  the findings already documented in Section 7
+- `GET /knowledge-base/stats` — per-DB chunk counts, versions, last ingestion
+- `GET /tutor/sessions`, `GET /sandbox/sessions` — list views
+- Pagination on `/eval/history` and session lists — cheap to build in now,
+  expensive to retrofit once these lists grow past a screenful
+
+### Phase 12 backend — findings (endpoints built and live-verified)
+
+**Streaming + Rule 2 enforcement contract (the most important finding of this
+sub-phase):** `enforce_rule2()` requires the complete answer text, which
+structurally cannot be evaluated mid-stream — tokens are already delivered
+before "the complete answer" exists to check. Resolved by streaming raw tokens
+live for responsiveness, while the closing SSE `done` event always carries the
+authoritative, potentially-corrected answer. **Binding client contract: display
+streamed tokens live, but replace the displayed answer with `done.answer` if
+`done.rule2_enforced` is true.** Verified end-to-end on a live wrong-DB-content
+leak case (same class as the v5 CosmosDB findings) — the raw stream showed the
+model's own incorrect `Confidence: High`, and `done.answer` correctly overrode
+it to `Confidence: Low`. Any future streaming endpoint (tutor, recommend) must
+follow this same pattern if it carries a code-level enforcement guardrail.
+
+**Live-verified timing (`/ask/stream`):** sources rendered at 7.48s, first
+answer token at 81.74s — empirically confirms the "sources before generation"
+sequencing requirement above actually holds, not just in design. 400 tokens
+delivered over 113s with distinct per-token timestamps, confirming genuine
+incremental SSE delivery rather than a buffered response dressed up as
+streaming.
+
+**Sandbox session listing — resolved a real spec/architecture conflict:** the
+dashboard design assumed sandbox sessions are listable like tutor sessions, but
+Phase 9's `docker_manager.py` deliberately persists nothing (NFR4 isolation).
+Rather than add persistence that would undermine that already-settled design,
+"Active Sandbox Sessions" reads live `docker ps` state instead — accurate,
+respects NFR4, and degrades cleanly to `docker_available: false` when Docker
+Desktop isn't running (confirmed during testing).
+
+**Supporting infrastructure built (not explicitly spec'd, required to make the
+above real rather than hardcoded):** `backend/eval/incidents.json` (structured
+Category A/B log matching Section 7 exactly — 6 fixed, 4 open-tracked) and live
+cache-hit-rate tracking added to `semantic_cache.py` (the existing table only
+ever recorded misses — no data source for a "current hit rate" existed until
+now). `backend/knowledge_base_meta.json` added similarly for last-ingestion
+timestamps, since Chroma has no collection-level timestamp of its own.
 
 ---
 

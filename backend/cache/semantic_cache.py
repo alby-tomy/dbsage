@@ -30,12 +30,46 @@ CREATE TABLE IF NOT EXISTS semantic_cache (
     timestamp TEXT NOT NULL
 )
 """
+# Phase 12: neither a hit nor a miss on its own tells you the live hit rate —
+# store() only ever fires on a miss, so there was previously no record of how
+# many lookups actually hit. One row per /ask call (hit or miss) here.
+_EVENTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS cache_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hit INTEGER NOT NULL,
+    timestamp TEXT NOT NULL
+)
+"""
 
 
 def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.execute(_SCHEMA)
+    conn.execute(_EVENTS_SCHEMA)
     return conn
+
+
+def log_event(hit: bool) -> None:
+    """Record one /ask call's cache outcome — call this for every request,
+    hit or miss, so hit rate is computed over real traffic, not inferred."""
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "INSERT INTO cache_events (hit, timestamp) VALUES (?, ?)",
+            (int(hit), datetime.now(timezone.utc).isoformat()),
+        )
+
+
+def stats() -> dict:
+    """Current live cache hit rate, over all logged events."""
+    with closing(_connect()) as conn:
+        total, hits = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(hit), 0) FROM cache_events"
+        ).fetchone()
+    return {
+        "total_queries": total,
+        "hits": hits,
+        "hit_rate": round(hits / total, 4) if total else None,
+    }
 
 
 def lookup(

@@ -61,6 +61,39 @@ def _docker(*args: str, timeout: int = 60) -> subprocess.CompletedProcess:
     )
 
 
+def list_active_sessions() -> dict:
+    """Currently-running sandbox containers (Phase 12 dashboard signal).
+
+    Sandbox sessions are deliberately not persisted anywhere (NFR4: no state
+    leakage between runs) — a "session list" the way tutor sessions have one
+    would contradict that design. What genuinely exists and is safe to report
+    is live Docker state: containers with the sandbox label that are up
+    *right now*, mid dbsage-practice-command. Degrades gracefully (empty,
+    `docker_available: false`) if the Docker daemon isn't reachable — the
+    dashboard shouldn't break just because Docker Desktop is off.
+    """
+    try:
+        listing = _docker(
+            "ps", "--filter", f"label={SANDBOX_LABEL}",
+            "--format", "{{.Names}}\t{{.Image}}\t{{.Status}}",
+            timeout=10,
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return {"docker_available": False, "active_count": 0, "sessions": []}
+    if listing.returncode != 0:
+        return {"docker_available": False, "active_count": 0, "sessions": []}
+    sessions = []
+    for line in listing.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3:
+            sessions.append({"name": parts[0], "image": parts[1], "status": parts[2]})
+    return {
+        "docker_available": True,
+        "active_count": len(sessions),
+        "sessions": sessions,
+    }
+
+
 def cleanup_leaked() -> list[str]:
     """Remove any sandbox containers left over from a hard-killed session."""
     listing = _docker(
