@@ -14,8 +14,12 @@ import json
 import os
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 import requests
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 OLLAMA_URL = os.environ.get("DBSAGE_OLLAMA_URL", "http://localhost:11434")
 MODEL = os.environ.get("DBSAGE_LLM_MODEL", "qwen2.5-coder:14b")

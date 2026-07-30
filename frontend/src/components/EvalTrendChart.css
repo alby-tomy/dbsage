@@ -1,0 +1,153 @@
+.trend-chart {
+  padding: 20px 22px 16px;
+}
+
+.trend-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.trend-chart-head h3 {
+  margin: 0 0 3px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.trend-chart-head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.trend-legend {
+  display: flex;
+  gap: 14px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.trend-svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.gridline {
+  stroke: var(--border-soft);
+  stroke-width: 1;
+}
+
+.gate-line {
+  stroke: var(--text-faint);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.gate-label {
+  fill: var(--text-faint);
+  font-size: 9.5px;
+  text-anchor: end;
+  font-family: var(--font-mono);
+}
+
+.axis-label {
+  fill: var(--text-faint);
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+}
+
+.y-label {
+  text-anchor: end;
+  dominant-baseline: middle;
+}
+
+.x-label {
+  text-anchor: middle;
+}
+
+.trend-line {
+  fill: none;
+  stroke-width: 2;
+}
+
+.trend-tooltip {
+  margin-top: 8px;
+  padding: 10px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-width: 100%;
+}
+
+.trend-tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.trend-tooltip-date {
+  color: var(--text-faint);
+  font-size: 11.5px;
+  margin-left: auto;
+}
+
+.trend-tooltip-metrics {
+  display: flex;
+  gap: 18px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.trend-tooltip-metrics b {
+  color: var(--text);
+}
+
+.trend-tooltip-annotation {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.status-pill {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+.status-canonical {
+  background: var(--good-tint);
+  color: var(--good);
+}
+.status-gated {
+  background: var(--critical-tint);
+  color: var(--critical);
+}
+.status-historical {
+  background: var(--surface-3);
+  color: var(--text-faint);
+}

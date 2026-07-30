@@ -618,6 +618,15 @@ def dashboard_summary() -> dict:
     return body
 
 
+@app.get("/dashboard/activity")
+def dashboard_activity(days: int = 14) -> dict:
+    """Real /ask call volume per day, over cache_events — not cached like
+    /dashboard/summary since it's cheap (one grouped SQLite query) and the
+    dashboard wants it fresh after a just-run query."""
+    days = max(1, min(days, 90))
+    return {"days": semantic_cache.daily_activity(days)}
+
+
 @app.get("/eval/history")
 def eval_history(page: int = 1, page_size: int = 20) -> dict:
     """Baseline version list, newest first, with the annotated deltas

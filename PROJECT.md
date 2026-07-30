@@ -911,6 +911,18 @@ charts), but must NOT copy that product's exact branding, color palette, card
 wording, or metric set. This is a distinct application built around what DBSage
 actually tracks, not a reskin.
 
+**Superseded during Phase 12 build (explicit user instruction, not a drift):**
+the "don't copy the palette" line above was the plan going in; once the
+sidebar + Dashboard overview existed, the user pointed at the actual reference
+screenshot again and asked directly to match its visual theme (palette, card/
+icon treatment, gradient trend fill, pass/fail donut), keeping only the
+DBSage naming and DBSage's own real metrics — not the reference app's card
+wording or metric set, and not fabricating the two lower charts (activity-
+over-time, evaluation-type distribution) that would need usage-tracking data
+DBSage doesn't collect. Recorded here so this isn't read as scope drift: the
+palette-matching restriction above was deliberately relaxed by the person who
+set it, on this specific point, at this specific point in the build.
+
 **Why a dashboard is genuinely the right shape for DBSage, not just aesthetic
 borrowing:** by the time Phase 12 starts, the project will have 5+ eval
 baselines, a running Category A/B incident log, per-DB chunk counts, cache
@@ -934,8 +946,9 @@ now, not a nice-to-have.
 - Settings (LLM provider toggle — Ollama vs Claude/GPT-4 per Section 9's
   feature-flag rollout, model selection, cache threshold tuning)
 
-**Dashboard overview — stat cards (DBSage's own metrics, not the reference
-app's):**
+**Dashboard overview — stat cards (DBSage's own metrics; card/icon visual
+treatment matches the reference per the later "Superseded" note, wording and
+underlying data do not):**
 - DBs Covered (count + list, e.g. "5 — Postgres, MySQL, MongoDB, Redis, CosmosDB")
 - Latest Eval Correctness (human-adjusted %, with raw % as secondary, pulled
   from the current canonical baseline file)
@@ -956,6 +969,11 @@ a real, documented event in Section 7's findings.
 "evaluation type distribution" with something DBSage-specific: incidents by
 category and by DB, since that's the project's actual recurring theme
 (Section 7) and worth surfacing visually, not just as prose in `baseline_vN.md`.
+*(Superseded — not what got built. See "Phase 12 frontend re-theme — findings"
+below: the second lower-chart slot went to a real `/ask`-activity chart
+instead, once `cache_events`' existing timestamps made that option available;
+this Category A/B-by-DB chart is still a reasonable future addition but
+wasn't built in this pass.)*
 
 **Tech stack note:** when this phase actually starts, consult the
 `frontend-design` skill for styling/design-token guidance before writing any
@@ -1048,6 +1066,144 @@ cache-hit-rate tracking added to `semantic_cache.py` (the existing table only
 ever recorded misses — no data source for a "current hit rate" existed until
 now). `backend/knowledge_base_meta.json` added similarly for last-ingestion
 timestamps, since Chroma has no collection-level timestamp of its own.
+
+### Phase 12 frontend — sidebar shell + Dashboard overview + Ask page (built and browser-verified)
+
+**Stack:** React + Vite + TypeScript, `frontend/` at the repo root, per the
+"React is the natural choice" note above — locked in at this phase's start as
+planned. No component library; hand-built design tokens (dark-only, per
+Section 10's "dark analytics dashboard" genre — a deliberate single-theme
+commitment, not an oversight) continuing the cobalt-accent identity from
+`api_curl_reference_interactive.html`. `frontend-design` was referenced in
+this spec but doesn't exist as an available skill in this environment — user
+chose to proceed on design judgment rather than substitute a different skill,
+confirmed via `AskUserQuestion` rather than assumed.
+
+**A real routing/proxy bug, found and fixed before any page worked:** Vite's
+dev-server proxy was initially configured to forward bare path prefixes
+(`/ask`, `/recommend`, …) straight to the backend. Every one of those is also
+a React Router client-side page name — the browser's plain GET navigation to
+the SPA route `/ask` matched the proxy rule and got sent to the backend's
+POST-only `/ask`, which correctly 405'd, taking the whole page down before it
+ever rendered. Fixed by proxying only `/api/*` (rewritten to strip the
+prefix) and calling the backend as `/api/ask/stream`, `/api/dashboard/summary`,
+etc. from the frontend — API and page-route namespaces no longer collide, so
+this can't recur as more pages are added that share a name with a backend
+route (`Recommend`, `Tutor Sessions`, …).
+
+**`dataviz` skill used for the eval-correctness trend chart** (available in
+this environment, unlike `frontend-design`) — a genuine two-series line chart
+(Adjusted % / Raw %, one shared y-axis; two measures of the same unit is not
+a dual-axis violation), not a generic chart-library default. Categorical pair
+(slot 1 blue `#3987e5` / slot 2 orange `#d95926`, the skill's fixed reference
+order) validated with `scripts/validate_palette.js` against this app's actual
+dark chart surface (`#121a1f`), not eyeballed — all checks passed. Marker
+rings carry a second, genuinely informative encoding (canonical=good/
+gated=critical/historical=neutral, from the status palette, never reused from
+the series colors) and the hover tooltip surfaces each baseline's real
+annotation text from `baseline_index.json` — confirmed live via a screenshot
+of the v5 point mid-hover, showing the actual "regressed even the 51
+pre-existing entries… first mid-phase gate, NOT promoted to canonical" text.
+A dashed reference line at the 90% DoD gate (Section 2) is a DBSage-specific
+addition beyond the skill's generic guidance, since that threshold is real,
+load-bearing information for this exact dataset.
+
+**`POST /ask/stream` binding contract verified with actual before/after text
+capture, not just a final-state assertion.** Drove the page with Playwright
+against a question already known (from backend-checkpoint testing) to trigger
+the Rule 2 DB-mismatch guardrail. Captured the answer body's text via polling
+*while the submit button was still disabled* (i.e. before the `done` event
+lands) and again after: the raw streamed text ended `Confidence: High |
+Basis: directly covered in retrieved docs` (the model's own uncorrected
+claim, visibly on screen during generation); the final displayed text
+correctly ended `Confidence: Low / Basis: no documentation retrieved,
+unverified`. The UI's two distinct trust signals fired correctly and
+distinctly for their actual conditions — the standalone high-contrast
+unverified-flag chip (for `context_used: false`, nothing retrieved at all)
+did **not** render in this case, since chunks *were* retrieved, just from the
+wrong database; the separate amber "Confidence corrected" banner (for
+`rule2_enforced: true`) did render, correctly describing what actually
+happened rather than conflating the two failure modes.
+
+**Sources-before-first-token, reconfirmed through the browser, not just the
+backend.** Sources rendered at t+0.24s (this run hit an exact-match cache
+entry from earlier backend testing, sim 1.00 — retrieval was reduced to a
+cache lookup, essentially free); the answer body was still empty at t+15.4s;
+generation finished at t+188.7s. The live elapsed-time indicator was
+confirmed actually live, not static, by reading its displayed value at both
+checkpoints (0.2s, then 15.2s) — a real tick, not a fixed "generating…"
+string. Screenshotted and read the image at each stage, per the project's own
+"look at it, don't just assert on it" verification standard.
+
+**Not yet built:** the six remaining sidebar pages (Recommend, Tutor
+Sessions, Sandbox, Knowledge Base, Eval Reports, Settings) are `ComingSoon`
+placeholders so the sidebar has no dead links; `GET /tutor/sessions` and
+`GET /sandbox/sessions` (listed in the backend API surface above) are still
+unbuilt, deferred to whichever future pass builds those two pages.
+
+### Phase 12 frontend re-theme — findings (explicit user override, see "Superseded" note above)
+
+**Palette:** `tokens.css` moved from the original charcoal/cobalt ground to a
+navy/indigo one matching the reference screenshot's genre — `--bg #0a0e1a`,
+`--surface #111827`, accent `--accent #3987e5` (deliberately reused, not
+re-picked: this is the same dataviz-validated categorical slot-1 blue already
+driving the trend chart's "Adjusted %" series, so the brand accent and the
+chart's headline series are one color, not two near-duplicates). A second
+brand hue, `--accent-2 #d55181` (categorical slot 5, magenta), was picked over
+an initially-tried indigo/violet second hue specifically because violet sat
+too close to the blue accent — `validate_palette.js` failed both CVD
+separation (ΔE 9.8 normal-vision, below the 15 floor) and the categorical
+check even using the *documented* palette's own blue+violet slots (1 and 7)
+at this app's surface, confirming the failure was about adjacency, not a bad
+hand-picked hex. Slot 1 + slot 5 passed every check cleanly (ΔE 26.5
+normal-vision) and is what shipped. Status colors (`good`/`warn`/`critical`)
+were re-stepped to sit correctly on the new surface and re-validated for
+contrast; they're intentionally *not* run through the categorical CVD check
+since they're a status pairing (pass/fail), not series identity — the
+skill's own scope note says as much.
+
+**Pass/fail chart — a real disagreement between the reference screenshot and
+the loaded `dataviz` skill, surfaced to the user rather than picked silently.**
+The reference app's "Pass vs fail" chart is a 2-slice donut. `dataviz`'s
+`references/anti-patterns.md` names that exact shape as an anti-pattern ("A
+one-bar bar chart, or a 2-slice pie" → "A stat tile / meter — the number is
+the chart"), since two slices don't need a color-encoded legend to compare.
+Asked the user directly rather than deciding either way unilaterally; they
+picked the skill's recommended form. Shipped as `PassRateMeter.tsx` — a
+progress ring (real pass % as the arc, dim track behind it, percentage as the
+hero number in the center) with real passed/failed counts derived from the
+current canonical baseline (`passed = round(adjusted_pct/100 * on_kb_entries)`,
+`failed = on_kb_entries - passed`) as direct labels below, not a legend.
+
+**Second lower chart — built with real data instead of the DB/category
+breakdown originally sketched above, because a better real-data option
+existed.** The "Superseded" note above already committed to not fabricating
+an evaluation-type distribution (DBSage doesn't tag baseline entries by
+question type). Rather than build the "Category A/B by DB" chart floated
+earlier in this doc, checked whether *any* genuinely real time-series data
+existed for the reference's other lower chart (activity-over-time) — it did:
+`cache_events` (added earlier this phase for the Cache Hit Rate stat) has
+been logging a timestamped row on every real `/ask` and `/ask/stream` call
+all along, just never aggregated or exposed. Added `daily_activity()` to
+`semantic_cache.py` (groups by UTC day, zero-fills gaps so "no calls" and
+"no data" aren't visually ambiguous) and a new `GET /dashboard/activity`
+endpoint, then built `ActivityChart.tsx` — a real bar chart of daily `/ask`
+volume, verified against live traffic (4 real calls landed on 2026-07-30 from
+this session's own Ask-page testing, 0 on every prior day in the 14-day
+window — the chart showed exactly that, not a smoothed or invented curve).
+The evaluation-type-distribution slot itself stays an explicit, honestly-
+worded placeholder card (dashed border, states plainly what's missing and
+why) rather than being dropped silently or filled with invented numbers.
+
+**Also added:** an icon set (`icons.tsx`, six hand-rolled inline SVGs — no
+new dependency) and an icon tile per stat card; a gradient area fill under
+the trend chart's "Adjusted %" line only (not both series, so the fill
+doesn't compete with a second overlapping area); a small two-letter logo
+mark in the sidebar brand block (accent→accent-2 gradient tile) alongside
+the "DBSage" wordmark. Re-verified the full dashboard and the Ask page via
+Playwright screenshots after the retheme — no console/page errors, and the
+Ask page's existing components (which reference tokens by variable, not
+hardcoded hex) picked up the new palette with no per-component changes needed.
 
 ---
 

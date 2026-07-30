@@ -9,8 +9,11 @@ validation phase (Ollama + Chroma + Docker sandbox, zero recurring cost).
 
 ## Status
 
-Phase 12 (web dashboard) backend layer complete and verified — see the entry
-at the end of this section. Phases 1-9 complete — all MVP Definition of Done
+Phase 12 (web dashboard) backend layer AND the frontend sidebar shell +
+Dashboard overview + Ask page are complete and browser-verified (React +
+Vite + TS in `frontend/`; `npm run dev` on :5173, proxies `/api/*` to the
+backend on :8000 — see the entries at the end of this section for both
+halves). Phases 1-9 complete — all MVP Definition of Done
 items (PROJECT.md Section 2) are checked; Phase 10 (DB coverage expansion) is
 underway. `backend/llm/client.py`
 provides the single LLM interface (Ollama, `qwen2.5-coder:14b`, temperature 0),
@@ -172,12 +175,62 @@ case (a Cassandra question that leaked CosmosDB content streamed the model's
 own wrong High-confidence claim, then `done.answer` correctly overrode it to
 Low/unverified).
 
+**Phase 12 frontend — sidebar shell, Dashboard overview, Ask page (browser-
+verified, screenshots reviewed, not just typechecked).** `frontend/`: React +
+Vite + TS, dark-only design tokens (deliberate, per Section 10's "dark
+analytics dashboard" genre), no component library. `frontend-design` (the
+skill PROJECT.md pointed to) doesn't exist in this environment — asked the
+user rather than guessing a substitute; they chose to proceed on judgment.
+`dataviz` (which does exist) was used for the eval-trend chart: a real
+2-series line chart with a palette validated against the app's actual dark
+surface via the skill's own script, plus a status-encoded ring per marker and
+a live-annotation hover tooltip, screenshotted and read.
+
+Found and fixed a real bug before any page worked: the Vite proxy originally
+forwarded bare paths (`/ask`, `/recommend`, …) to the backend, which collided
+with React Router's client-side pages of the same name — a plain browser GET
+to the SPA route `/ask` got proxied to the backend's POST-only `/ask` and
+404... actually 405'd, blanking the page. Fixed with an `/api/*` prefix +
+rewrite, so page routes and API routes can never collide again as more pages
+land.
+
+`/ask/stream`'s binding contract (stream raw tokens live; on the closing
+`done` event, if `rule2_enforced` is true, replace the displayed text with
+`done.answer`) was verified with actual before/after text capture — polled
+the DOM while the submit button was still disabled to catch the model's raw,
+uncorrected `Confidence: High` claim on screen mid-stream, then confirmed the
+final text correctly read `Confidence: Low` after `done` landed. The
+standalone unverified-flag chip and the separate "Confidence corrected"
+banner were confirmed to fire on their own distinct conditions (no context at
+all, vs. wrong-database context), not conflated.
+
 Known model limitation (2026-07-17): qwen2.5-coder:14b does not reliably honor
 Rule 2 on its own — for off-knowledge-base questions it answers from memory and
 fabricates a docs citation, even at temperature 0. `/ask` therefore enforces
 the Low/unverified confidence line in code when no context was retrieved
 (`rule2_enforced: true` in the response). Track raw compliance in the Phase 6
 eval set; this is a data point for the Section 9 migration decision.
+
+**Phase 12 dashboard re-theme (2026-07-30, explicit user override of the
+earlier "don't copy the palette" design direction — logged transparently in
+PROJECT.md's Section 10 "Superseded" note).** Re-skinned the dashboard to the
+navy/indigo palette of the reference screenshot the user pointed at, kept
+DBSage's own real metrics/branding. Two decisions worth remembering:
+
+- The reference's "Pass vs fail" chart is a 2-slice donut; the `dataviz`
+  skill's anti-pattern list explicitly calls that shape out (→ use a stat
+  tile/meter instead). Surfaced the conflict to the user with
+  `AskUserQuestion` instead of picking either side silently — they chose the
+  skill's recommendation, shipped as a progress-ring meter
+  (`PassRateMeter.tsx`) instead of a literal donut.
+- Rather than leave both of the reference's lower charts as placeholders,
+  checked whether real data existed for either — it did: `cache_events`
+  (added earlier in Phase 12 for the cache-hit-rate stat) had been logging a
+  timestamped row per real `/ask` call all along, just never aggregated.
+  Added `daily_activity()` + `GET /dashboard/activity` and built a real
+  per-day query-volume bar chart from it. The other lower chart
+  (evaluation-type distribution) has no real backing data, so it stayed an
+  explicit, honestly-worded placeholder card rather than being faked.
 
 ## Quickstart (current state)
 
@@ -197,5 +250,22 @@ print(generate("raw prompt"))                       # Phase 1 interface
 print(generate(build_prompt("How do Postgres indexes work?", mode="qa")))
 ```
 
-Configuration via environment variables: `DBSAGE_OLLAMA_URL` (default
-`http://localhost:11434`), `DBSAGE_LLM_MODEL` (default `qwen2.5-coder:14b`).
+**Configuration (`.env`, added 2026-07-31):** every host/port DBSage talks to
+(Ollama, the FastAPI backend, the Vite dev server) is read from a `.env` file
+via `python-dotenv` / Vite's own `loadEnv` — nothing is hardcoded in source
+anymore. Copy the example files and adjust if you're not running everything
+on localhost with the default ports:
+
+```
+cp .env.example .env                    # DBSAGE_OLLAMA_URL, DBSAGE_LLM_MODEL, DBSAGE_API_URL
+cp frontend/.env.example frontend/.env  # VITE_DEV_PORT, VITE_BACKEND_URL
+```
+
+Both `.env` files are gitignored (only the `.env.example` templates are
+tracked). `backend/llm/client.py`, `cli/dbsage.py`, and
+`backend/eval/run_eval.py` each `load_dotenv()` the root `.env` themselves
+(don't rely on import order — reads happen at each module's own top level);
+`frontend/vite.config.ts` reads `frontend/.env` via Vite's `loadEnv()` since
+`vite.config.ts` runs in Node, not the browser. `DBSAGE_API_URL` and
+`VITE_BACKEND_URL` both point at the backend — keep them in sync if you move
+it off port 8000.

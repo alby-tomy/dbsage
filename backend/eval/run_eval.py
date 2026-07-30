@@ -23,6 +23,9 @@ import time
 from pathlib import Path
 
 import requests
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 EVAL_FILE = Path(__file__).resolve().parent / "eval_set.jsonl"
 API_URL = os.environ.get("DBSAGE_API_URL", "http://localhost:8000")

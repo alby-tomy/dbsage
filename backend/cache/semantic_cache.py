@@ -13,7 +13,7 @@ O(n) scan per lookup is fine for a local, single-user cache.
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -70,6 +70,28 @@ def stats() -> dict:
         "hits": hits,
         "hit_rate": round(hits / total, 4) if total else None,
     }
+
+
+def daily_activity(days: int = 14) -> list[dict]:
+    """Real /ask call volume per UTC day, oldest first, over the trailing
+    `days` window — every day in the window is present (0-filled), so the
+    dashboard chart doesn't have to distinguish "no data" from "zero calls".
+    """
+    since = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date()
+    with closing(_connect()) as conn:
+        rows = conn.execute(
+            "SELECT substr(timestamp, 1, 10) AS day, COUNT(*), COALESCE(SUM(hit), 0) "
+            "FROM cache_events WHERE substr(timestamp, 1, 10) >= ? "
+            "GROUP BY day",
+            (since.isoformat(),),
+        ).fetchall()
+    by_day = {day: (count, hits) for day, count, hits in rows}
+    out = []
+    for i in range(days):
+        d = (since + timedelta(days=i)).isoformat()
+        count, hits = by_day.get(d, (0, 0))
+        out.append({"date": d, "queries": count, "cache_hits": hits})
+    return out
 
 
 def lookup(

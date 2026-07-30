@@ -1,0 +1,42 @@
+.confidence-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
+}
+
+.confidence-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.confidence-high {
+  background: var(--good-tint);
+  color: var(--good);
+}
+.confidence-high .confidence-dot {
+  background: var(--good);
+}
+
+.confidence-medium {
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+.confidence-medium .confidence-dot {
+  background: var(--warn);
+}
+
+.confidence-low {
+  background: var(--critical-tint);
+  color: var(--critical);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--critical) 35%, transparent);
+}
+.confidence-low .confidence-dot {
+  background: var(--critical);
+}

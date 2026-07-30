@@ -1,0 +1,62 @@
+/* DBSage dashboard — design tokens.
+   Deliberately dark-only: PROJECT.md Phase 12 names "dark analytics
+   dashboard" as the genre, not just a default, so this commits to one
+   visual world rather than also maintaining a light variant.
+
+   Re-themed per explicit user direction (Phase 12, see PROJECT.md "Superseded
+   during Phase 12 build") to match a reference eval-dashboard's navy/indigo
+   palette — deeper, more blue-violet ground than the original cobalt-on-
+   charcoal, plus a second (violet) hue for two-series encodings like the
+   pass/fail donut. Re-validated against the new --surface via dataviz's
+   validate_palette.js. */
+
+:root {
+  /* Ground */
+  --bg: #0a0e1a;
+  --surface: #111827;
+  --surface-2: #161f33;
+  --surface-3: #1e293f;
+  --border: #263252;
+  --border-soft: #1a2338;
+
+  /* Text */
+  --text: #e8ecf5;
+  --text-dim: #93a1bd;
+  --text-faint: #5b6786;
+
+  /* Accent (primary — blue, dataviz categorical slot 1 dark: #3987e5.
+     Reused as-is so the brand accent and the trend chart's "Adjusted %"
+     series are the same validated blue, not two near-duplicates.) */
+  --accent: #3987e5;
+  --accent-ink: #b9d3f9;
+  --accent-dim: #2c6690;
+  --accent-tint: #16213b;
+
+  /* Accent 2 (secondary — magenta, dataviz categorical slot 5 dark: #d55181.
+     Chosen over an indigo/violet second hue because violet-on-blue fails
+     CVD separation this close together (ΔE 9.8 normal-vision, below the 15
+     floor); slot 1 + slot 5 clears every check — see chat log for the
+     validate_palette.js run against this app's #111827 surface. */
+  --accent-2: #d55181;
+  --accent-2-ink: #f3b8cf;
+  --accent-2-tint: #2e1622;
+
+  /* Semantic (separate from accent — status, not brand) */
+  --good: #34d399;
+  --good-tint: #0f2a22;
+  --warn: #fbbf24;
+  --warn-tint: #2c220c;
+  --critical: #f87171;
+  --critical-tint: #2f1616;
+
+  /* Type */
+  --font-ui: "Avenir Next", "Century Gothic", "Segoe UI", ui-sans-serif,
+    -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas,
+    ui-monospace, "Roboto Mono", monospace;
+
+  /* Scale */
+  --radius: 8px;
+  --radius-sm: 5px;
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}

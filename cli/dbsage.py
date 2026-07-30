@@ -17,8 +17,11 @@ from pathlib import Path
 
 import requests
 import typer
+from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # for backend.*
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 API_URL = os.environ.get("DBSAGE_API_URL", "http://localhost:8000")
 REQUEST_TIMEOUT_SECONDS = 600  # CPU-only inference can take minutes
